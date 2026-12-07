@@ -66,17 +66,11 @@ func (s Settings) mostBytes() int64 { return int64(s.Documents.MostMB) << 20 }
 
 // limits returns the settings in force.
 func (l *Library) limits() Settings {
-	if l.config == nil {
-		return Defaults()
-	}
 	return l.config.Get()
 }
 
 // Health implements contract.HealthReporter: a settings file that is not
 // used.
 func (l *Library) Health(context.Context) []string {
-	if l.config == nil {
-		return nil
-	}
 	return l.config.Health()
 }

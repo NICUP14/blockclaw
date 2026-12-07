@@ -223,12 +223,6 @@ func (h *Hub) SetCommands(ctx context.Context, commands []CommandInfo) {
 	}
 }
 
-// Channel returns the adapter with the given name.
-func (h *Hub) Channel(name string) (Channel, bool) {
-	channel, ok := h.channels[name]
-	return channel, ok
-}
-
 // Run receives from every channel until ctx is cancelled and hands each
 // event to the handler, one at a time and in order. A channel that stops
 // is started again (channels.go); one broken channel never takes the

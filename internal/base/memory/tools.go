@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -236,27 +237,45 @@ func (m *Memory) Call(ctx context.Context, tool string, args json.RawMessage) (c
 }
 
 func (m *Memory) toolSave(ctx context.Context, raw json.RawMessage) (contract.Result, error) {
-	var args struct {
-		Text     string `json:"text"`
-		Topic    string `json:"topic"`
-		Section  string `json:"section"`
-		Kind     string `json:"kind"`
-		Replaces string `json:"replaces"`
-	}
-	if err := toolcall.Decode(raw, &args); err != nil {
+	var l lesson
+	if err := toolcall.Decode(raw, &l); err != nil {
 		return toolcall.Result("", err)
 	}
-	kind := args.Kind
+	result, _, err := m.remember(fromOrigin(guard.OriginFrom(ctx)), l)
+	return result, err
+}
+
+// lesson is one fact to remember, as the save tool takes it. Said and
+// Quote are set only by a lesson learned off the owner (owner.go), never
+// by the tool.
+type lesson struct {
+	Text     string `json:"text"`
+	Topic    string `json:"topic"`
+	Section  string `json:"section"`
+	Kind     string `json:"kind"`
+	Replaces string `json:"replaces"`
+	Said     bool   `json:"-"`
+	Quote    string `json:"-"`
+}
+
+// remember saves one lesson from src: the only writer of new entries, and
+// the only place a stamp is decided (from.source). saved is set when it
+// was stored; a lesson refused or already remembered is not. The caller
+// holds mu.
+func (m *Memory) remember(src from, l lesson) (result contract.Result, saved bool, err error) {
+	kind := l.Kind
 	if kind == "" {
 		kind = KindFact
 	}
 	if !slices.Contains(kinds, kind) {
-		return toolcall.Result("", toolcall.Problemf("kind %q must be one of %s", kind, strings.Join(kinds, ", ")))
+		result, err = toolcall.Result("", toolcall.Problemf("kind %q must be one of %s", kind, strings.Join(kinds, ", ")))
+		return result, false, err
 	}
 	name := ""
-	if strings.TrimSpace(args.Topic) != "" {
-		if name = topicName(args.Topic); name == "" {
-			return toolcall.Result("", toolcall.Problemf("%q is not a topic name: use a few words such as northwind-ltd", args.Topic))
+	if strings.TrimSpace(l.Topic) != "" {
+		if name = topicName(l.Topic); name == "" {
+			result, err = toolcall.Result("", toolcall.Problemf("%q is not a topic name: use a few words such as northwind-ltd", l.Topic))
+			return result, false, err
 		}
 	}
 	// The owner's own topics and kinds go together.
@@ -270,10 +289,11 @@ func (m *Memory) toolSave(ctx context.Context, raw json.RawMessage) (contract.Re
 	case name == PreferencesTopic:
 		kind = KindPreference
 	}
-	stamp := stampFor(ctx, kind, m.now())
-	replaced, kept, err := m.replacements(args.Replaces, stamp)
+	stamp := Stamp{Kind: kind, Date: m.now().Format("2006-01-02"), Source: src.source(l)}
+	replaced, kept, err := m.replacements(l.Replaces, stamp)
 	if err != nil {
-		return toolcall.Result("", err)
+		result, err = toolcall.Result("", err)
+		return result, false, err
 	}
 	// A correction takes the place of what it corrects: the topic and
 	// section the replaced entries are in, and their kind, when they are
@@ -297,32 +317,34 @@ func (m *Memory) toolSave(ctx context.Context, raw json.RawMessage) (contract.Re
 	}
 	stamp.Kind = kind
 	if (kind == KindProfile || kind == KindPreference) && stamp.fromContent() {
-		return toolcall.Result("", toolcall.Problemf("the profile and preferences hold only what the owner said; this task has read an e-mail, page or file, so save it as a fact"))
+		result, err = toolcall.Result("", toolcall.Problemf("the profile and preferences hold only what the owner said; this task has read an e-mail, page or file, so save it as a fact"))
+		return result, false, err
 	}
-	if section := cleanHeading(args.Section); section != "" || at != name {
+	if section := cleanHeading(l.Section); section != "" || at != name {
 		heading = section
 	}
-	fact, err := m.cleanFact(args.Text)
+	fact, err := m.cleanFact(l.Text)
 	if err != nil {
-		return toolcall.Result("", err)
+		result, err = toolcall.Result("", err)
+		return result, false, err
 	}
 
 	if where, err := m.whereIs(fact); err != nil {
-		return contract.Result{}, err
-	} else if where != "" && !slices.ContainsFunc(replaced, func(l located) bool { plain, _, _ := splitStamp(l.fact); return plain == fact }) {
-		return contract.TextResult(fmt.Sprintf("Already remembered in %s.", where)), nil
+		return contract.Result{}, false, err
+	} else if where != "" && !slices.ContainsFunc(replaced, func(old located) bool { plain, _, _ := splitStamp(old.fact); return plain == fact }) {
+		return contract.TextResult(fmt.Sprintf("Already remembered in %s.", where)), false, nil
 	}
 	entry := fact + " " + stamp.String()
 	if err := m.deleteEntries(replaced); err != nil {
-		return contract.Result{}, err
+		return contract.Result{}, false, err
 	}
 	if _, err := m.addEntry(name, heading, fact, entry); err != nil {
-		return contract.Result{}, err
+		return contract.Result{}, false, err
 	}
 	if err := m.sync(append(topicsOf(replaced), name)...); err != nil {
-		return contract.Result{}, err
+		return contract.Result{}, false, err
 	}
-	m.markUnfiled(guard.OriginFrom(ctx).TaskID, name)
+	m.markUnfiled(src.task, name)
 
 	answer := fmt.Sprintf("Remembered in %s (%s): %s", place(name, heading), kind, fact)
 	for _, old := range replaced {
@@ -331,12 +353,37 @@ func (m *Memory) toolSave(ctx context.Context, raw json.RawMessage) (contract.Re
 	for _, old := range kept {
 		answer += "\nKept, because the owner said it and this was only read: " + describe(old.fact)
 	}
-	result := contract.TextResult(answer)
-	result.Reverse = []contract.Call{call("forget", map[string]any{"text": entry, "exact": true, "topic": name})}
+	result = contract.TextResult(answer)
+	result.Reverse = []contract.Call{toolcall.Call(Name, "forget", map[string]any{"text": entry, "exact": true, "topic": name})}
 	if len(replaced) > 0 {
 		result.Reverse = append(result.Reverse, restoreCall(replaced))
 	}
-	return result, nil
+	return result, true, nil
+}
+
+// rememberAll remembers lessons from src until most are saved, for the
+// routes that learn several at once without a tool call (keep, the
+// owner's preferences). It takes mu for each, and returns how many were
+// saved. What is refused or fails is only logged: no one waits on it.
+func (m *Memory) rememberAll(src from, lessons []lesson, most int) int {
+	saved := 0
+	for _, l := range lessons {
+		if saved == most {
+			break
+		}
+		m.mu.Lock()
+		result, ok, err := m.remember(src, l)
+		m.mu.Unlock()
+		switch {
+		case err != nil:
+			m.host.Logger().Warn("memory could not save what it learned", "task", src.task, "error", err)
+		case result.IsError:
+			m.host.Logger().Info("memory did not save what it learned", "task", src.task, "reason", result.Text())
+		case ok:
+			saved++
+		}
+	}
+	return saved
 }
 
 // place names a topic and section as the owner reads it: "topic › Section".
@@ -400,19 +447,13 @@ func whereFrom(lines []located) (topic, section, kind string) {
 	return topic, section, kind
 }
 
-// call writes down a call to one of memory's own tools.
-func call(tool string, args map[string]any) contract.Call {
-	encoded, _ := json.Marshal(args)
-	return contract.Call{Tool: "memory." + tool, Args: encoded}
-}
-
 // restoreCall is the call that puts deleted entries back.
 func restoreCall(lines []located) contract.Call {
 	restore := make([]map[string]string, len(lines))
 	for i, line := range lines {
 		restore[i] = map[string]string{"topic": line.topic, "section": line.section, "line": line.fact}
 	}
-	return call("restore", map[string]any{"lines": restore})
+	return toolcall.Call(Name, "restore", map[string]any{"lines": restore})
 }
 
 // cleanFact turns what the model sent into the text of one entry.
@@ -477,7 +518,7 @@ func (m *Memory) toolForget(raw json.RawMessage) (contract.Result, error) {
 	if err := m.sync(topicsOf(found)...); err != nil {
 		return contract.Result{}, err
 	}
-	result := contract.TextResult(fmt.Sprintf("Forgot %s:\n%s", plural(len(found), "entry"), formatLocated(found, len(found))))
+	result := contract.TextResult(fmt.Sprintf("Forgot %s:\n%s", toolcall.Plural(len(found), "entry"), formatLocated(found, len(found))))
 	result.Reverse = []contract.Call{restoreCall(found)}
 	return result, nil
 }
@@ -517,7 +558,7 @@ func (m *Memory) toolRestore(ctx context.Context, raw json.RawMessage) (contract
 	}
 	var answer []string
 	if len(restored) > 0 {
-		answer = append(answer, fmt.Sprintf("Put back %s:\n%s", plural(len(restored), "entry"), formatLocated(restored, len(restored))))
+		answer = append(answer, fmt.Sprintf("Put back %s:\n%s", toolcall.Plural(len(restored), "entry"), formatLocated(restored, len(restored))))
 	}
 	putBack, err := m.restoreDocuments(args.Documents)
 	if err != nil {
@@ -540,7 +581,7 @@ func (m *Memory) toolRestore(ctx context.Context, raw json.RawMessage) (contract
 	m.markUnfiled(guard.OriginFrom(ctx).TaskID, slices.DeleteFunc(topicsOf(restored), isArchive)...)
 	reverse := make([]contract.Call, len(restored))
 	for i, line := range restored {
-		reverse[i] = call("forget", map[string]any{"text": line.fact, "exact": true, "topic": line.topic})
+		reverse[i] = toolcall.Call(Name, "forget", map[string]any{"text": line.fact, "exact": true, "topic": line.topic})
 	}
 	result := contract.TextResult(strings.Join(answer, "\n"))
 	result.Reverse = reverse
@@ -612,7 +653,7 @@ func (m *Memory) toolRecent(raw json.RawMessage) (string, error) {
 		return "", err
 	}
 	if len(lines) == 0 {
-		return fmt.Sprintf("Nothing was remembered in the last %s.", plural(days, "day")), nil
+		return fmt.Sprintf("Nothing was remembered in the last %s.", toolcall.Plural(days, "day")), nil
 	}
 	var out strings.Builder
 	for _, line := range lines {
@@ -772,7 +813,7 @@ func (m *Memory) findTopic(name string) (string, error) {
 	if len(topics) == 0 {
 		return "", toolcall.Problemf("there is no topic %q: nothing has been remembered yet", name)
 	}
-	return "", toolcall.Problemf("there is no topic %q. Topics: %s", name, textutil.Clip(strings.Join(sortedNames(topics), ", "), m.limits().Tools.TopicsListedChars))
+	return "", toolcall.Problemf("there is no topic %q. Topics: %s", name, textutil.Clip(strings.Join(slices.Sorted(maps.Keys(topics)), ", "), m.limits().Tools.TopicsListedChars))
 }
 
 func (m *Memory) toolOrganise(ctx context.Context, raw json.RawMessage) (contract.Result, error) {
@@ -813,17 +854,7 @@ func (m *Memory) toolOrganise(ctx context.Context, raw json.RawMessage) (contrac
 	}
 	result := contract.TextResult(text)
 	if len(done.documents) > 0 {
-		result.Reverse = []contract.Call{call("restore", map[string]any{"documents": done.documents})}
+		result.Reverse = []contract.Call{toolcall.Call(Name, "restore", map[string]any{"documents": done.documents})}
 	}
 	return result, nil
-}
-
-func plural(count int, noun string) string {
-	if count == 1 {
-		return "1 " + noun
-	}
-	if stem, ok := strings.CutSuffix(noun, "y"); ok && !strings.HasSuffix(stem, "a") && !strings.HasSuffix(stem, "e") {
-		return fmt.Sprintf("%d %sies", count, stem)
-	}
-	return fmt.Sprintf("%d %ss", count, noun)
 }

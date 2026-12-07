@@ -36,7 +36,7 @@ How BlockClaw is tested, layer by layer, which layer to run after which change, 
 |---|---|
 | any change | `make lint` and `make test` |
 | a change to the kernel, `internal/vm`, the boxes or isolation | also the `TestReal*` tests of what you touched, one at a time ([development.md: Tests against the real thing](development.md#tests-against-the-real-thing)), then `sudo claw doctor --deep` on the host |
-| a change to `blocks/install`, `blocks/uninstall`, `blocks/receipt.sh` or `tools/deploy/host-update.sh` | also their rehearsals, as root in a user namespace: `go test . ./blocks -run 'TestHostUpdate\|TestTheInstaller\|TestReinstalling\|TestUninstall' -v` |
+| a change to `blocks/install`, `blocks/uninstall`, `internal/receipt`, `cmd/claw/receipt.go` or `tools/deploy/host-update.sh` | also their rehearsals, as root in a user namespace: `go test . ./blocks -run 'TestHostUpdate\|TestTheInstaller\|TestReinstalling\|TestUninstall' -v` |
 | a change to a recipe | `CLAW_TEST_RECIPES=<box> go test ./internal/kernel -run TestShippedRecipes -timeout 60m -v` |
 | a change to a prompt, a skill the fast model reads, or the model behind a role | `make test-model` before and after, compared line by line |
 | a change to bootstrap, the units, the AppArmor profiles, the gateway pin or the packaging | `make package`, the container install, and `tools/test/vm-bootstrap.sh` on each distribution |

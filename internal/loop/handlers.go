@@ -638,7 +638,7 @@ func (a *agent) report(ctx context.Context, raw json.RawMessage, args reportArgs
 // askOwner posts the agent's question and waits for the answer, up to a
 // deadline. A question about one request (or none named) is answered as
 // any: a yes accepts what it asked. One about several lists them
-// numbered, and the owner picks which they approve (askEach).
+// numbered, and the owner picks which they approve.
 func (a *agent) askOwner(ctx context.Context, args reportArgs, requests, files, replies, fill []string) contract.Result {
 	e := a.state.engine
 
@@ -654,42 +654,50 @@ func (a *agent) askOwner(ctx context.Context, args reportArgs, requests, files, 
 	}
 
 	asked := e.Redact(args.Text)
-	question := asked
+	text := asked
 	switch {
 	case len(requests) == 1:
-		question += "\n\n" + requests[0]
+		text += "\n\n" + requests[0]
 	case len(requests) > 1:
-		question += "\n\n" + numbered(requests) + "\n" + replyPick
+		text += "\n\n" + numbered(requests) + "\n" + replyPick
 	}
 	if args.Default != "" {
-		question += fmt.Sprintf("\n\nGoing with **%s** at %s unless you reply.", e.Redact(args.Default), e.Now().Add(wait).Format("15:04"))
+		text += fmt.Sprintf("\n\nGoing with **%s** at %s unless you reply.", e.Redact(args.Default), e.Now().Add(wait).Format("15:04"))
 	}
-	post := chat.Post{Kind: chat.KindNeedsYou, Text: question, Files: files, Replies: replies, Fill: fill}
+	q := question{chat: args.Chat, post: chat.Post{Kind: chat.KindNeedsYou, Text: text, Files: files, Replies: replies, Fill: fill}, wait: wait}
 	if len(requests) > 1 {
-		reply, approved, verdict, err := a.askEach(ctx, args.Chat, post, requests, wait)
-		if verdict == noAnswer && err == nil {
-			return a.unanswered(ctx, args)
+		// Each request approved is an approval of its own, naming the
+		// question, so the classifier allows what it asked and nothing
+		// else of the question.
+		q.asked = asked
+		for i, request := range requests {
+			q.items = append(q.items, askItem{text: request, name: fmt.Sprintf("Request %d: %s", i+1, request), covers: guard.Cover{Any: true}})
 		}
-		return a.picked(asked, requests, reply, approved, verdict, err)
-	}
-	reply, answered, err := a.waitForOwner(ctx, args.Chat, post, wait)
-	switch {
-	case err != nil:
-		return contract.ErrorResult(err.Error())
-	case answered && reply.untrusted:
-		return contract.TextResult("The owner answered by passing something on. " + passedOn(reply.text))
-	case answered && approves(reply.words):
+	} else {
 		// A yes, typed or a thumbs-up, accepts what the question offered.
 		// The question is the agent's words, so the yes alone would cover
 		// nothing; recorded together as an approval, the owner's words
 		// cover what they agreed to, and doing it is not blocked and asked
 		// about again.
-		a.approve(reply, []guard.Approval{{Asked: "The question: " + question, Reply: reply.words, Covers: guard.Cover{Any: true}}})
-		return contract.TextResult("The owner answered: " + reply.text)
-	case answered:
-		return contract.TextResult("The owner answered: " + reply.text)
+		q.asked = text
+		q.items = []askItem{{name: "Everything the question asks", covers: guard.Cover{Any: true}}}
 	}
-	return a.unanswered(ctx, args)
+	ans, err := a.ownerAnswers(ctx, q)
+	switch {
+	case err != nil:
+		return contract.ErrorResult(err.Error())
+	case ans.verdict == noAnswer:
+		return a.unanswered(ctx, args)
+	case ans.verdict == answerPassedOn:
+		return contract.TextResult("The owner answered by passing something on. " + passedOn(ans.reply.text))
+	case len(requests) > 1:
+		// An answer to the agent's question, whatever it picked, is no
+		// failed call.
+		return contract.TextResult(q.said(ans).Text())
+	}
+	// A no is words here: the question is the agent's, and the owner's
+	// answer to it is what they wrote.
+	return contract.TextResult("The owner answered: " + ans.reply.text)
 }
 
 // unanswered handles a question whose deadline passed without an answer.
@@ -702,41 +710,6 @@ func (a *agent) unanswered(ctx context.Context, args reportArgs) contract.Result
 	}
 	a.state.engine.Stop(ctx, a.state.task.ID)
 	return contract.ErrorResult("The owner did not answer by the deadline. The task stops.")
-}
-
-// picked records and tells the model what the owner picked of a
-// question's several requests (askEach). Each request approved is an
-// approval of its own, naming the question and the request, so the
-// classifier allows what it asked and nothing else of the question.
-func (a *agent) picked(question string, requests []string, reply inboxItem, approved []int, verdict ownerVerdict, err error) contract.Result {
-	switch {
-	case err != nil:
-		return contract.ErrorResult(err.Error())
-	case verdict == answerPassedOn:
-		return contract.TextResult("The owner answered by passing something on. " + passedOn(reply.text))
-	case verdict == answeredNo:
-		return contract.TextResult("The owner approved none of the requests: " + reply.text)
-	case verdict == answeredInWords:
-		return contract.TextResult("The owner answered without picking which requests they approve, so none of them is approved: " + reply.text)
-	}
-	if approved == nil {
-		approved = make([]int, len(requests))
-		for i := range approved {
-			approved[i] = i
-		}
-	}
-	var lines []string
-	var approvals []guard.Approval
-	for _, i := range approved {
-		approvals = append(approvals, guard.Approval{Asked: fmt.Sprintf("Request %d of the question \"%s\": %s", i+1, question, requests[i]),
-			Reply: reply.words, Covers: guard.Cover{Any: true}})
-		lines = append(lines, fmt.Sprintf("%d. %s", i+1, requests[i]))
-	}
-	a.approve(reply, approvals)
-	if len(approved) == len(requests) {
-		return contract.TextResult("The owner approved every request:\n" + strings.Join(lines, "\n"))
-	}
-	return contract.TextResult("The owner approved only these requests:\n" + strings.Join(lines, "\n"))
 }
 
 // waitForOwner posts a question for the owner and waits for their reply,

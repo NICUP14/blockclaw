@@ -196,11 +196,13 @@ func (a *Assistant) pass(ctx context.Context, tools Tools, input MessageInput, o
 		}
 
 		var results []provider.Block
-		finished := false
+		finished, handOver := false, false
 		for _, use := range uses {
 			switch use.ToolName {
 			case toolCall:
-				results = append(results, a.runCall(ctx, tools, use, outcome))
+				block, askable := a.runCall(ctx, tools, use, outcome)
+				results = append(results, block)
+				handOver = handOver || askable
 			case toolDone:
 				finished = true
 				a.finish(use, input, outcome)
@@ -208,6 +210,13 @@ func (a *Assistant) pass(ctx context.Context, tools Tools, input MessageInput, o
 			default:
 				results = append(results, provider.ToolResult(use.ToolID, true, provider.Text("there is no tool named "+use.ToolName)))
 			}
+		}
+		if handOver {
+			// The pass never asks the owner: a call blocked for them to
+			// decide goes to a task, which asks them. What it changed so
+			// far stays, noted with Undo.
+			outcome.answer, outcome.replies = "", nil
+			return nil
 		}
 		if finished {
 			return nil
@@ -241,15 +250,17 @@ func ranLine(changes, ran []string) string {
 	return ""
 }
 
-// runCall runs one call and records what it did.
-func (a *Assistant) runCall(ctx context.Context, tools Tools, use provider.Block, outcome *MessageOutcome) provider.Block {
+// runCall runs one call and records what it did. askable reports a call
+// blocked for the owner to decide (contract.Blocked): the pass cannot ask
+// them, so the message goes to a task.
+func (a *Assistant) runCall(ctx context.Context, tools Tools, use provider.Block, outcome *MessageOutcome) (block provider.Block, askable bool) {
 	var call contract.Call
 	if err := json.Unmarshal(use.Input, &call); err != nil || call.Tool == "" {
-		return provider.ToolResult(use.ToolID, true, provider.Text("give tool as ability.tool, and args as an object"))
+		return provider.ToolResult(use.ToolID, true, provider.Text("give tool as ability.tool, and args as an object")), false
 	}
 	result, err := tools.CallAllowed(ctx, call)
 	if err != nil {
-		return provider.ToolResult(use.ToolID, true, provider.Text(call.Tool+" failed: "+err.Error()))
+		return provider.ToolResult(use.ToolID, true, provider.Text(call.Tool+" failed: "+err.Error())), false
 	}
 	if !result.IsError {
 		outcome.Ran = append(outcome.Ran, call.Tool)
@@ -258,7 +269,7 @@ func (a *Assistant) runCall(ctx context.Context, tools Tools, use provider.Block
 			outcome.Reverse = append(append([]contract.Call(nil), result.Reverse...), outcome.Reverse...)
 		}
 	}
-	return provider.ToolResult(use.ToolID, result.IsError, result.Blocks...)
+	return provider.ToolResult(use.ToolID, result.IsError, result.Blocks...), result.Blocked != nil
 }
 
 // finish reads the done call. Only recalled items that were offered can be

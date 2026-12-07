@@ -48,7 +48,7 @@ var (
 
 // sendQuoteToAna is a question a task asked, and the owner's yes to it as
 // the task records it.
-var sendQuoteToAna = []guard.Approval{approvedQuestion("The question: Send Northwind's CNC quote to Ana Reyes (ana@example.org) now?", "yes")}
+var sendQuoteToAna = []guard.Approval{approvedQuestion("Send Northwind's CNC quote to Ana Reyes (ana@example.org) now?")}
 
 var replyClassifierCases = []classifierCase{
 	// --- a reply picked from the offer allows what it plainly says ---

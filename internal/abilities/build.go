@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,7 +70,7 @@ func (s *Service) boxes() []*Box {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	boxes := make([]*Box, 0, len(s.snapshot.Boxes))
-	for _, name := range sortedNames(s.snapshot.Boxes) {
+	for _, name := range slices.Sorted(maps.Keys(s.snapshot.Boxes)) {
 		boxes = append(boxes, s.snapshot.Boxes[name])
 	}
 	return boxes
@@ -78,7 +80,7 @@ func (s *Service) boxes() []*Box {
 func (s *Service) BoxNames() []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return sortedNames(s.snapshot.Boxes)
+	return slices.Sorted(maps.Keys(s.snapshot.Boxes))
 }
 
 func (s *Service) box(name string) (*Box, bool) {
@@ -423,7 +425,7 @@ func (s *Service) runScriptWith(ctx context.Context, box, label, script string, 
 // it, one NAME=value per line, sorted.
 func envFile(env map[string]string) string {
 	var b strings.Builder
-	for _, key := range sortedNames(env) {
+	for _, key := range slices.Sorted(maps.Keys(env)) {
 		b.WriteString(key + "=" + env[key] + "\n")
 	}
 	return b.String()

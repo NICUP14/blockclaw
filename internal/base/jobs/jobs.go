@@ -31,6 +31,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"blockclaw/internal/base/internal/toolcall"
 	"blockclaw/internal/contract"
 	"blockclaw/internal/guard"
 	"blockclaw/internal/settings"
@@ -60,7 +61,7 @@ type Jobs struct {
 	running map[string]time.Time
 	// runsMu serialises the reading and appending of runs' records (runs.go).
 	runsMu sync.Mutex
-	// config is the settings file; nil means the defaults.
+	// config is the settings file.
 	config *settings.File[Settings]
 }
 
@@ -72,11 +73,6 @@ func (j *Jobs) Description() string {
 	return "Scheduled jobs and watches: run a prompt on a schedule, or watch for something (a reply, a release, a price) until it happens."
 }
 
-func object(properties string, required ...string) json.RawMessage {
-	names, _ := json.Marshal(required)
-	return json.RawMessage(`{"type":"object","properties":{` + properties + `},"required":` + string(names) + `,"additionalProperties":false}`)
-}
-
 const checkProperty = `"check":{"type":"array","items":{"type":"object","properties":{` +
 	`"tool":{"type":"string","description":"ability.tool, a tool that only looks"},` +
 	`"args":{"type":"object"}},"required":["tool"],"additionalProperties":false},` +
@@ -85,11 +81,11 @@ const checkProperty = `"check":{"type":"array","items":{"type":"object","propert
 // Tools implements contract.Builtin.
 func (j *Jobs) Tools() []contract.Tool {
 	return []contract.Tool{
-		{Name: "list", Effect: guard.Read, Description: "List the scheduled jobs and watches.", Schema: object("")},
+		{Name: "list", Effect: guard.Read, Description: "List the scheduled jobs and watches.", Schema: toolcall.Object("")},
 		{Name: "save", Effect: guard.Local,
 			Description: "Create or change a job. A watch is a job with until (and usually a check). Changing a job keeps what is not given. " +
 				"A run never changes its job's check: save refuses a check from a run of that same job.",
-			Schema: object(`"name":{"type":"string","description":"Lower-case letters, digits and dashes"},`+
+			Schema: toolcall.Object(`"name":{"type":"string","description":"Lower-case letters, digits and dashes"},`+
 				`"schedule":{"type":"string","description":"Five cron fields, such as \"40 7 * * 1-5\" or \"*/15 * * * *\"; or for a chore that can wait for a quiet hour, idle and how often at most, such as \"idle 24h\""},`+
 				`"prompt":{"type":"string","description":"What each run should do or look for"},`+
 				`"chat":{"type":"string","description":"The name of the chat to report in, such as Jobs; it is opened the first time. Defaults to this one"},`+
@@ -99,33 +95,33 @@ func (j *Jobs) Tools() []contract.Tool {
 				`"notify":{"type":"string","enum":["digest"],"description":"digest files its reports with the digest instead of notifying"},`+
 				checkProperty, "name")},
 		{Name: "delete", Effect: guard.Local, Description: "Delete a job.",
-			Schema: object(`"name":{"type":"string"}`, "name")},
+			Schema: toolcall.Object(`"name":{"type":"string"}`, "name")},
 		{Name: "notebook", Effect: guard.Read,
 			Description: "For a run of a job: replace its notebook with what the next run needs (where to look, how to check, what was already reported).",
-			Schema:      object(`"text":{"type":"string","description":"The whole notebook; it replaces the old one"}`, "text")},
+			Schema:      toolcall.Object(`"text":{"type":"string","description":"The whole notebook; it replaces the old one"}`, "text")},
 		{Name: "restore", Effect: guard.Local, Description: "Put back a job as it was before a change, to undo it.",
-			Schema: object(`"backup":{"type":"string","description":"The backup id a change returned"}`, "backup")},
+			Schema: toolcall.Object(`"backup":{"type":"string","description":"The backup id a change returned"}`, "backup")},
 		{Name: "run", Effect: guard.Local,
 			Description: "Start one run of a job now: a full run, as its schedule would start it, without its check. " +
 				"Its schedule is unchanged. A job switched off in chat runs this once and stays off. " +
 				"Refused for a job switched off on the host or already running. " +
 				"Only the job's own runs read and write its notebook.",
-			Schema: object(`"name":{"type":"string"},`+
+			Schema: toolcall.Object(`"name":{"type":"string"},`+
 				`"request":{"type":"string","description":"What the owner asks this run also to do, in your words; the run is judged against the owner's own messages"}`, "name")},
 		{Name: "runs", Effect: guard.Read,
 			Description: "List a job's runs, newest first: when each ran and how it went (output unchanged, not worth telling and why, told the owner, started a task, check broken).",
-			Schema: object(`"name":{"type":"string","description":"The job's name"},`+
+			Schema: toolcall.Object(`"name":{"type":"string","description":"The job's name"},`+
 				`"since_hours":{"type":"number","minimum":0,"description":"How far back to look, in hours; defaults to a week"},`+
 				`"limit":{"type":"integer","minimum":1,"description":"The most runs to return; without it, a default number, and never more than a set most"}`, "name")},
 		{Name: "run_info", Effect: guard.Read,
 			Description: "Read one run of a job whole: when it ran, how it went and why. A run that started a task names it.",
-			Schema: object(`"name":{"type":"string","description":"The job's name"},`+
+			Schema: toolcall.Object(`"name":{"type":"string","description":"The job's name"},`+
 				`"run":{"type":"integer","minimum":1,"description":"The run's number, as jobs.runs lists it"}`, "name", "run")},
 		{Name: "switch", Effect: guard.Local,
 			Description: "Switch a job off or on: any job, the protected ones too. " +
 				"Switched off, it keeps everything but does not run until it is switched on again. " +
 				"Refused to switch on a job the owner switched off on the host.",
-			Schema: object(`"name":{"type":"string"},"on":{"type":"boolean","description":"false switches the job off, true switches it on again"}`, "name", "on")},
+			Schema: toolcall.Object(`"name":{"type":"string"},"on":{"type":"boolean","description":"false switches the job off, true switches it on again"}`, "name", "on")},
 	}
 }
 
@@ -156,7 +152,7 @@ func (j *Jobs) Call(ctx context.Context, tool string, args json.RawMessage) (con
 			Request string `json:"request"`
 		}
 		if err := json.Unmarshal(args, &run); err != nil {
-			return problem("invalid arguments: %v", err)
+			return toolcall.Result("", toolcall.Problemf("invalid arguments: %v", err))
 		}
 		// The owner's messages of the task that asked stand behind the
 		// request, which is the agent's wording.
@@ -169,19 +165,15 @@ func (j *Jobs) Call(ctx context.Context, tool string, args json.RawMessage) (con
 	return contract.ErrorResult(fmt.Sprintf("jobs has no tool %q: its tools are list, save, delete, notebook, restore, run, switch, runs and run_info", tool)), nil
 }
 
-func problem(format string, args ...any) (contract.Result, error) {
-	return contract.ErrorResult(fmt.Sprintf(format, args...)), nil
-}
-
 // refuseProtected answers a change to a protected job.
 func refuseProtected(name string) (contract.Result, error) {
-	return problem("%v", protectedError(name))
+	return toolcall.Result("", toolcall.Problemf("%v", protectedError(name)))
 }
 
 // refuseBroken answers a change to a job whose file cannot be read: it
 // is left as it is, for the owner to look at, rather than written over.
 func refuseBroken(name string, err error) (contract.Result, error) {
-	return problem("job %s cannot be read, so it was left as it is: %v. The owner can repair or delete its file", name, err)
+	return toolcall.Result("", toolcall.Problemf("job %s cannot be read, so it was left as it is: %v. The owner can repair or delete its file", name, err))
 }
 
 // saveArgs are save's arguments. Pointers tell "not given" from "empty",
@@ -201,10 +193,10 @@ type saveArgs struct {
 func (j *Jobs) save(ctx context.Context, raw json.RawMessage) (contract.Result, error) {
 	var args saveArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
-		return problem("invalid arguments: %v", err)
+		return toolcall.Result("", toolcall.Problemf("invalid arguments: %v", err))
 	}
 	if !isJobName(args.Name) {
-		return problem("%v", Job{Name: args.Name}.Validate())
+		return toolcall.Result("", toolcall.Problemf("%v", Job{Name: args.Name}.Validate()))
 	}
 	if j.files.isProtected(args.Name) {
 		return refuseProtected(args.Name)
@@ -213,7 +205,7 @@ func (j *Jobs) save(ctx context.Context, raw json.RawMessage) (contract.Result, 
 	if args.Check != nil && origin.Module == Name && origin.Label == args.Name {
 		// The check decides when a run starts at all; a run that could
 		// change it could quiet its own job.
-		return problem("a run never changes its own job's check, so nothing was saved; the owner, or a task outside this job's runs, changes it")
+		return toolcall.Result("", toolcall.Problemf("a run never changes its own job's check, so nothing was saved; the owner, or a task outside this job's runs, changes it"))
 	}
 	job, err := j.files.Get(args.Name)
 	existed := err == nil
@@ -242,13 +234,13 @@ func (j *Jobs) save(ctx context.Context, raw json.RawMessage) (contract.Result, 
 		job.Check = args.Check
 	}
 	if roles := j.host.Roles(); job.Role != "" && !slices.Contains(roles, job.Role) {
-		return problem("role %q is not a configured role; use one of %s", job.Role, strings.Join(roles, ", "))
+		return toolcall.Result("", toolcall.Problemf("role %q is not a configured role; use one of %s", job.Role, strings.Join(roles, ", ")))
 	}
 	if err := j.checkCalls(job.Check); err != nil {
-		return problem("%v", err)
+		return toolcall.Result("", toolcall.Problemf("%v", err))
 	}
 	if schedule, err := parseSchedule(job.Schedule); err == nil && schedule.idle() && schedule.idleEvery < j.limits().IdleLeast {
-		return problem("schedule %q: an idle job runs at most every %s; the quiet hours are for chores, not for watching", job.Schedule, j.limits().IdleLeast)
+		return toolcall.Result("", toolcall.Problemf("schedule %q: an idle job runs at most every %s; the quiet hours are for chores, not for watching", job.Schedule, j.limits().IdleLeast))
 	}
 	// Each run is judged against what the owner said when asking for it,
 	// never against the job's own prompt.
@@ -260,12 +252,12 @@ func (j *Jobs) save(ctx context.Context, raw json.RawMessage) (contract.Result, 
 		if err != nil {
 			return contract.Result{}, err
 		}
-		reverse = call("restore", map[string]any{"backup": backup})
+		reverse = toolcall.Call(Name, "restore", map[string]any{"backup": backup})
 	} else {
-		reverse = call("delete", map[string]any{"name": job.Name})
+		reverse = toolcall.Call(Name, "delete", map[string]any{"name": job.Name})
 	}
 	if err := j.files.Save(job); err != nil {
-		return problem("%v", err)
+		return toolcall.Result("", toolcall.Problemf("%v", err))
 	}
 	if !existed {
 		j.forget(job.Name)
@@ -295,14 +287,14 @@ func (j *Jobs) delete(raw json.RawMessage) (contract.Result, error) {
 		Name string `json:"name"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
-		return problem("invalid arguments: %v", err)
+		return toolcall.Result("", toolcall.Problemf("invalid arguments: %v", err))
 	}
 	if j.files.isProtected(args.Name) {
 		return refuseProtected(args.Name)
 	}
 	job, err := j.files.Get(args.Name)
 	if errors.Is(err, errNoJob) {
-		return problem("%v", err)
+		return toolcall.Result("", toolcall.Problemf("%v", err))
 	}
 	if err != nil {
 		return refuseBroken(args.Name, err)
@@ -312,14 +304,14 @@ func (j *Jobs) delete(raw json.RawMessage) (contract.Result, error) {
 		return contract.Result{}, err
 	}
 	if err := j.files.Delete(args.Name); err != nil {
-		return problem("%v", err)
+		return toolcall.Result("", toolcall.Problemf("%v", err))
 	}
 	j.forget(args.Name)
 	result := contract.TextResult("Deleted job " + args.Name + ".")
-	result.Reverse = []contract.Call{call("restore", map[string]any{"backup": backup})}
+	result.Reverse = []contract.Call{toolcall.Call(Name, "restore", map[string]any{"backup": backup})}
 	if job.off {
 		// The backup is the job's file; being switched off is not in it.
-		result.Reverse = append(result.Reverse, call("switch", map[string]any{"name": args.Name, "on": false}))
+		result.Reverse = append(result.Reverse, toolcall.Call(Name, "switch", map[string]any{"name": args.Name, "on": false}))
 	}
 	return result, nil
 }
@@ -334,22 +326,22 @@ func (j *Jobs) switchJob(raw json.RawMessage) (contract.Result, error) {
 		On   *bool  `json:"on"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
-		return problem("invalid arguments: %v", err)
+		return toolcall.Result("", toolcall.Problemf("invalid arguments: %v", err))
 	}
 	if args.On == nil {
-		return problem("say on: false to switch %s off, or on: true to switch it on", args.Name)
+		return toolcall.Result("", toolcall.Problemf("say on: false to switch %s off, or on: true to switch it on", args.Name))
 	}
 	on := *args.On
 	job, err := j.files.Get(args.Name)
 	switch {
 	case errors.Is(err, errOff) && on:
-		return problem("%s was switched off on the host, so it cannot be switched on from chat. "+
+		return toolcall.Result("", toolcall.Problemf("%s was switched off on the host, so it cannot be switched on from chat. "+
 			"The owner switches it on there by putting its content back in /etc/claw/jobs/%s.yaml, "+
-			"or for a job Claw ships with: sudo rm /etc/claw/jobs/%s.yaml, then sudo claw bootstrap", args.Name, args.Name, args.Name)
+			"or for a job Claw ships with: sudo rm /etc/claw/jobs/%s.yaml, then sudo claw bootstrap", args.Name, args.Name, args.Name))
 	case errors.Is(err, errOff):
 		return contract.TextResult(args.Name + " is already switched off on the host: its file in /etc/claw/jobs is empty."), nil
 	case errors.Is(err, errNoJob):
-		return problem("%v; jobs.list lists them", err)
+		return toolcall.Result("", toolcall.Problemf("%v; jobs.list lists them", err))
 	case err != nil:
 		return refuseBroken(args.Name, err)
 	}
@@ -377,7 +369,7 @@ func (j *Jobs) switchJob(raw json.RawMessage) (contract.Result, error) {
 		text = fmt.Sprintf("Switched off %s %s: it does not run until it is switched on again.", kind, job.Name)
 	}
 	result := contract.TextResult(text)
-	result.Reverse = []contract.Call{call("switch", map[string]any{"name": args.Name, "on": !on})}
+	result.Reverse = []contract.Call{toolcall.Call(Name, "switch", map[string]any{"name": args.Name, "on": !on})}
 	return result, nil
 }
 
@@ -395,23 +387,23 @@ func (j *Jobs) notebook(ctx context.Context, raw json.RawMessage) (contract.Resu
 		Check json.RawMessage `json:"check"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
-		return problem("invalid arguments: %v", err)
+		return toolcall.Result("", toolcall.Problemf("invalid arguments: %v", err))
 	}
 	if args.Check != nil {
-		return problem("jobs.notebook takes only the notebook's text; a run never changes its job's check")
+		return toolcall.Result("", toolcall.Problemf("jobs.notebook takes only the notebook's text; a run never changes its job's check"))
 	}
 	origin := guard.OriginFrom(ctx)
 	name := origin.Label
 	if origin.Module != Name || name == "" {
-		return problem("only a run of a scheduled job has a notebook")
+		return toolcall.Result("", toolcall.Problemf("only a run of a scheduled job has a notebook"))
 	}
 	job, err := j.files.Get(name)
 	if err != nil {
-		return problem("%v", err)
+		return toolcall.Result("", toolcall.Problemf("%v", err))
 	}
 	text := strings.TrimSpace(args.Text)
 	if !job.keepsNotebook() {
-		return problem("%s keeps no notebook (keep_notebook: false); finish without one", name)
+		return toolcall.Result("", toolcall.Problemf("%s keeps no notebook (keep_notebook: false); finish without one", name))
 	}
 	if job.protected {
 		// The owner's file is root's, so the notebook is kept with the
@@ -423,7 +415,7 @@ func (j *Jobs) notebook(ctx context.Context, raw json.RawMessage) (contract.Resu
 	}
 	job.Notebook = text
 	if err := j.files.Save(job); err != nil {
-		return problem("%v", err)
+		return toolcall.Result("", toolcall.Problemf("%v", err))
 	}
 	return contract.TextResult("The notebook of " + name + " is saved for the next run."), nil
 }
@@ -433,27 +425,27 @@ func (j *Jobs) restore(raw json.RawMessage) (contract.Result, error) {
 		Backup string `json:"backup"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
-		return problem("invalid arguments: %v", err)
+		return toolcall.Result("", toolcall.Problemf("invalid arguments: %v", err))
 	}
 	if args.Backup == "" || strings.ContainsAny(args.Backup, "/\\.") {
-		return problem("%q is not a backup id", args.Backup)
+		return toolcall.Result("", toolcall.Problemf("%q is not a backup id", args.Backup))
 	}
 	data, err := os.ReadFile(filepath.Join(j.undoDir(), args.Backup+".yaml"))
 	if errors.Is(err, os.ErrNotExist) {
-		return problem("backup %s is gone", args.Backup)
+		return toolcall.Result("", toolcall.Problemf("backup %s is gone", args.Backup))
 	}
 	if err != nil {
 		return contract.Result{}, err
 	}
 	job, err := parseJob(data)
 	if err != nil {
-		return problem("backup %s cannot be read: %v", args.Backup, err)
+		return toolcall.Result("", toolcall.Problemf("backup %s cannot be read: %v", args.Backup, err))
 	}
 	if j.files.isProtected(job.Name) {
 		return refuseProtected(job.Name)
 	}
 	// Restoring is itself undoable: what it replaces is backed up too.
-	reverse := call("delete", map[string]any{"name": job.Name})
+	reverse := toolcall.Call(Name, "delete", map[string]any{"name": job.Name})
 	current, err := j.files.Get(job.Name)
 	switch {
 	case err == nil:
@@ -461,7 +453,7 @@ func (j *Jobs) restore(raw json.RawMessage) (contract.Result, error) {
 		if err != nil {
 			return contract.Result{}, err
 		}
-		reverse = call("restore", map[string]any{"backup": backup})
+		reverse = toolcall.Call(Name, "restore", map[string]any{"backup": backup})
 	case !errors.Is(err, errNoJob):
 		return refuseBroken(job.Name, err)
 	}
@@ -496,12 +488,6 @@ func (j *Jobs) backup(job Job) (string, error) {
 	}
 	id := backupID(job.Name)
 	return id, os.WriteFile(filepath.Join(j.undoDir(), id+".yaml"), data, 0o600)
-}
-
-// call writes down a call to one of this module's own tools.
-func call(tool string, args map[string]any) contract.Call {
-	encoded, _ := json.Marshal(args)
-	return contract.Call{Tool: Name + "." + tool, Args: encoded}
 }
 
 // describe writes one job on a line.

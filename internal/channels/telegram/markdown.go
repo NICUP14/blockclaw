@@ -29,17 +29,10 @@ import (
 // becomes a bold line, since the subset has no headings.
 func toHTML(text string) string { return render(text, asHTML) }
 
-// toPlain strips the markup, for channels with no formatting at all. Links
-// are written as "text (url)" and list items start with "• ".
-func toPlain(text string) string { return render(text, asPlain) }
-
-// dialect is the output being written.
+// dialect is the output being written: the HTML above.
 type dialect int
 
-const (
-	asHTML dialect = iota
-	asPlain
-)
+const asHTML dialect = 0
 
 var (
 	escapeText = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
@@ -48,18 +41,12 @@ var (
 
 // text writes characters that carry no markup.
 func (d dialect) text(s string) string {
-	if d == asHTML {
-		return escapeText.Replace(s)
-	}
-	return s
+	return escapeText.Replace(s)
 }
 
 // wrap puts already rendered content inside a tag.
 func (d dialect) wrap(tag, inner string) string {
-	if d == asHTML {
-		return "<" + tag + ">" + inner + "</" + tag + ">"
-	}
-	return inner
+	return "<" + tag + ">" + inner + "</" + tag + ">"
 }
 
 // code writes an inline code span.
@@ -68,7 +55,7 @@ func (d dialect) code(body string) string { return d.wrap("code", d.text(body)) 
 // block writes a fenced code block. The language goes into the class that
 // Telegram and Matrix both read for syntax highlighting.
 func (d dialect) block(lang, body string) string {
-	if d == asHTML && lang != "" {
+	if lang != "" {
 		return `<pre><code class="language-` + lang + `">` + d.text(body) + "</code></pre>"
 	}
 	return d.wrap("pre", d.text(body))
@@ -77,7 +64,7 @@ func (d dialect) block(lang, body string) string {
 // link writes a link whose label is already rendered. A target that cannot
 // be a real link is spelled out after the label instead of being dropped.
 func (d dialect) link(label, rendered, target string) string {
-	if d == asHTML && linkable(target) {
+	if linkable(target) {
 		return `<a href="` + escapeAttr.Replace(target) + `">` + rendered + "</a>"
 	}
 	if strings.TrimSpace(label) == target {

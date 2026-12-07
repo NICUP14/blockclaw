@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"blockclaw/internal/paths"
+	"blockclaw/internal/receipt"
 	"blockclaw/internal/secrets"
 	"blockclaw/internal/setup"
 )
@@ -125,20 +126,21 @@ func TestSetupSealsEachRequestWithItsTargetsAndKeepsASkippedOne(t *testing.T) {
 func TestWhoAskedComesFromTheFilesOwner(t *testing.T) {
 	layout := paths.Under(t.TempDir())
 	os.MkdirAll(layout.BlockReceipts(), 0o700)
-	receipt := filepath.Join(layout.BlockReceipts(), "mail.installed")
-	os.WriteFile(receipt, []byte("# blocks/install mail\nability\t/etc/claw/abilities/mail.yaml\tabc\nsecret\timap_password\n"), 0o600)
-	me := uint32(os.Getuid())
+	file := filepath.Join(layout.BlockReceipts(), "mail.installed")
+	os.WriteFile(file, []byte("# blocks/install mail\nability\t"+layout.Etc+"/abilities/mail.yaml\tabc\nsecret\timap_password\n"), 0o600)
+	me := receipt.System()
+	me.Root = os.Getuid()
 	if got := blockOfSecret(layout, "imap_password", me); got != "mail" {
 		t.Errorf("the block of imap_password = %q, want mail", got)
 	}
 	if got := blockOfSecret(layout, "portal_token", me); got != "" {
 		t.Errorf("the block of a secret no receipt lists = %q", got)
 	}
-	os.Chmod(receipt, 0o666)
+	os.Chmod(file, 0o666)
 	if got := blockOfSecret(layout, "imap_password", me); got != "" {
 		t.Errorf("a receipt others may write was trusted: %q", got)
 	}
-	os.Chmod(receipt, 0o600)
+	os.Chmod(file, 0o600)
 	moved := layout.BlockReceipts() + "-real"
 	os.Rename(layout.BlockReceipts(), moved)
 	os.Symlink(moved, layout.BlockReceipts())

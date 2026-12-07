@@ -36,7 +36,12 @@ func TestACallThatCarriesASecretIsAlwaysJudgedAndNeverForAWorker(t *testing.T) {
 	}
 
 	worker := taskContext(Origin{TaskID: 1, WorkerID: 4})
-	if verdict := f.guard.Decide(worker, typed); verdict.Allow || verdict.By != store.DecidedByLead {
+	carried := Carried{Refs: []secrets.Ref{{Name: "login_bank", Part: secrets.PartPassword}},
+		To: secrets.Destination{Kind: secrets.TargetTool, Name: "browser.browser_type"},
+		Store: secrets.NewStore(secrets.Secret{Name: "login_bank", Kind: secrets.KindLogin, User: "ana", Password: "pw-123456",
+			Targets: []secrets.Target{{Kind: secrets.TargetTool, Name: "browser.browser_type", At: "bank.example"}}})}
+	untyped := Action{Tool: typed.Tool, Effect: typed.Effect, Args: typed.Args}
+	if verdict := f.guard.DecideSecrets(worker, untyped, carried); verdict.Allow || verdict.By != store.DecidedByLead {
 		t.Errorf("a worker's call with a secret = %+v", verdict)
 	}
 	if len(f.judge.asked) != 2 {

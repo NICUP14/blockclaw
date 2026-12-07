@@ -3,9 +3,9 @@ package memory
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 
 	"blockclaw/internal/base/internal/atomicfile"
@@ -419,15 +419,6 @@ func topicStamps(root *os.Root) (map[string]stamp, error) {
 	return topics, nil
 }
 
-func sortedNames(topics map[string]stamp) []string {
-	names := make([]string, 0, len(topics))
-	for name := range topics {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
-}
-
 // allTopics reads every topic, in name order. A file too large to be a
 // topic is skipped.
 func (m *Memory) allTopicsIn(root *os.Root) ([]*topic, error) {
@@ -436,7 +427,7 @@ func (m *Memory) allTopicsIn(root *os.Root) ([]*topic, error) {
 		return nil, err
 	}
 	var topics []*topic
-	for _, name := range sortedNames(stamps) {
+	for _, name := range slices.Sorted(maps.Keys(stamps)) {
 		t, err := m.loadTopicIn(root, name)
 		if err != nil {
 			if isProblem(err) {

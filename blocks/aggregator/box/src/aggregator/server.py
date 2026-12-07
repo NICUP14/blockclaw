@@ -84,7 +84,7 @@ def every_minutes() -> int:
 @tool(LOOKS)
 def check() -> str:
     """The relevant stories no digest has shown and none marked seen, whose last item is at most two days
-    old, one line each: headline, topic, score and number of sources. A story stays listed until a digest
+    old, newest first, one line each: headline, topic, score and number of sources. A story stays listed until a digest
     shows it, it is marked seen or called not relevant, or two days pass without a new item. Model-free
     and cheap; the same answer until something changes. Writes nothing."""
     database, now = db(), time.time()

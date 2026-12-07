@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -38,7 +40,7 @@ func Scan(layout paths.Layout) *Snapshot {
 	// protected abilities, whose names win over the boxes'.
 	snapshot.scanBoxes(layout.EtcBoxes(), layout.StateBoxes())
 	snapshot.scanProtected(layout.ProtectedAbilities())
-	for _, name := range sortedNames(snapshot.Boxes) {
+	for _, name := range slices.Sorted(maps.Keys(snapshot.Boxes)) {
 		for _, manifest := range snapshot.Boxes[name].Manifests {
 			if manifest.Zone == ZoneBox {
 				snapshot.addManifest(manifest)
@@ -86,7 +88,7 @@ func (s *Snapshot) scanBoxes(shippedRoot, runtimeRoot string) {
 	for _, name := range append(subdirectories(shippedRoot), subdirectories(runtimeRoot)...) {
 		names[name] = true
 	}
-	for _, name := range sortedNames(names) {
+	for _, name := range slices.Sorted(maps.Keys(names)) {
 		if !ValidName(name) {
 			s.Problems = append(s.Problems, fmt.Errorf("box folder %q is not a valid box name", name))
 			continue
@@ -154,15 +156,6 @@ func Signature(layout paths.Layout) string {
 		})
 	}
 	return hex.EncodeToString(hash.Sum(nil))
-}
-
-func sortedNames[V any](set map[string]V) []string {
-	names := make([]string, 0, len(set))
-	for name := range set {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
 }
 
 // ensureDir creates a directory that only the kernel's user may enter.

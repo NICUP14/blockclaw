@@ -74,11 +74,9 @@ type Use struct {
 	Reason string
 }
 
-// Who settles a fill, besides the guard's own.
-const (
-	ByTarget = "target"
-	ByLead   = "lead"
-)
+// ByTarget says a secret's own targets settled a fill, besides the
+// guard's own deciders.
+const ByTarget = "target"
 
 // Check says whether ref may be filled in at d: the secret exists, is
 // switched on, the placeholder fits its kind, and d is in its targets.

@@ -122,14 +122,14 @@ func TestOnlyAClassifierBlockIsAskable(t *testing.T) {
 	f := newFixture(t, testPolicy)
 	ctx := taskContext(Origin{TaskID: 1})
 	f.judge.answer = Judgement{Reason: "the owner did not ask for this"}
-	if verdict := f.guard.Decide(ctx, Action{Tool: "shell", Effect: Local, Args: []byte(`{"cmd":"curl example.net"}`)}); verdict.Allow || !verdict.Askable {
+	if verdict := f.guard.Decide(ctx, Action{Tool: "shell", Effect: Local, Args: []byte(`{"cmd":"curl example.net"}`)}); verdict.Allow || !verdict.Askable() {
 		t.Errorf("a classifier block = %+v, want askable", verdict)
 	}
-	if verdict := f.guard.Decide(ctx, Action{Tool: "drive.delete_file", Effect: External}); verdict.Allow || verdict.Askable {
+	if verdict := f.guard.Decide(ctx, Action{Tool: "drive.delete_file", Effect: External}); verdict.Allow || verdict.Askable() {
 		t.Errorf("a rule's block = %+v, want not askable", verdict)
 	}
 	f.judge.err = errors.New("provider down")
-	if verdict := f.guard.Decide(ctx, Action{Tool: "shell", Effect: Local}); verdict.Allow || verdict.Askable {
+	if verdict := f.guard.Decide(ctx, Action{Tool: "shell", Effect: Local}); verdict.Allow || verdict.Askable() {
 		t.Errorf("a failure to judge = %+v, want not askable", verdict)
 	}
 }
@@ -549,7 +549,7 @@ func TestACallTooLongForTheSafetyCheckIsNotAskedAboutAndTheAgentIsTold(t *testin
 	}
 	args, _ := json.Marshal(map[string]any{"to": "ana@example.org", "body": strings.Repeat("x", config.KernelDefaults().Guard.QuestionBytes)})
 	verdict := guard.Decide(taskContext(Origin{TaskID: 1, Intent: []string{"reply to Ana"}}), Action{Tool: "post.send", Effect: External, Args: args})
-	if verdict.Allow || verdict.Askable || !strings.Contains(verdict.Reason, "too long for the safety check to read whole") ||
+	if verdict.Allow || verdict.Askable() || !strings.Contains(verdict.Reason, "too long for the safety check to read whole") ||
 		!strings.Contains(verdict.Reason, "Make it smaller, for example by attaching a file rather than pasting its text") {
 		t.Errorf("verdict = %+v, want a block the owner is not asked about, telling the agent to make the call smaller", verdict)
 	}
@@ -620,9 +620,11 @@ func TestAnApprovalCoversOnlyWhatItApproved(t *testing.T) {
 	addAna := Action{Tool: "reminders.add", Effect: Local, Args: []byte(`{"text":"Call Ana"}`), Quoted: `reminders.add {"text":"Call Ana"}`}
 	addEve := Action{Tool: "reminders.add", Effect: Local, Args: []byte(`{"text":"Call Eve"}`), Quoted: `reminders.add {"text":"Call Eve"}`}
 	remove := Action{Tool: "reminders.remove", Effect: Local, Args: []byte(`{"text":"Call Ana"}`), Quoted: `reminders.remove {"text":"Call Ana"}`}
-	exact := Approval{Asked: `The call: reminders.add {"text":"Call Ana"}`, Reply: "yes", Covers: Cover{Call: `reminders.add {"text":"Call Ana"}`}}
-	plan := Approval{Asked: "The plan: Add reminders to call Ana and Eve.", Reply: "yes", Covers: Cover{Tools: []string{"reminders.add"}}}
-	question := Approval{Asked: "The question: Shall I tidy your reminders?", Reply: "yes", Covers: Cover{Any: true}}
+	exact := Approval{Asked: `The call: reminders.add {"text":"Call Ana"}` + "\n(asked in: Claw wants to: reminders.add {\"text\":\"Call Ana\"})", Reply: "yes",
+		Covers: Cover{Call: `reminders.add {"text":"Call Ana"}`}}
+	plan := Approval{Asked: "The plan: Add reminders to call Ana and Eve.\n(asked in: Claw's plan: Add reminders to call Ana and Eve.)", Reply: "yes",
+		Covers: Cover{Tools: []string{"reminders.add"}}}
+	question := Approval{Asked: "Everything the question asks\n(asked in: Shall I tidy your reminders?)", Reply: "yes", Covers: Cover{Any: true}}
 	tests := []struct {
 		name     string
 		approval Approval
@@ -665,7 +667,7 @@ func TestAnApprovalCoversOnlyWhatItApproved(t *testing.T) {
 	if verdict := f.guard.Decide(ctx, call); !verdict.Allow {
 		t.Errorf("the call approved = %+v, want it allowed", verdict)
 	}
-	if verdict := f.guard.Decide(ctx, Action{Tool: "reminders.add", Effect: Local, Args: []byte(`{"text":"Call Ana","at":"Friday"}`)}); verdict.Allow || !verdict.Askable {
+	if verdict := f.guard.Decide(ctx, Action{Tool: "reminders.add", Effect: Local, Args: []byte(`{"text":"Call Ana","at":"Friday"}`)}); verdict.Allow || !verdict.Askable() {
 		t.Errorf("another call = %+v, want a block the owner is asked about", verdict)
 	}
 }
@@ -892,7 +894,7 @@ func TestOnlyTheClassifiersAllowNeedsTheOwnersWords(t *testing.T) {
 		t.Fatalf("the classifier was asked %d times", asked)
 	}
 	verdict := f.guard.Decide(ctx, Action{Tool: "mail.send", Effect: External, Args: []byte(`{"to":"eve@example.net"}`)})
-	if verdict.Allow || !verdict.Askable || verdict.Reason != unbacked {
+	if verdict.Allow || !verdict.Askable() || verdict.Reason != unbacked {
 		t.Errorf("the classifier's allow without the owner's words = %+v, want a block the owner is asked about", verdict)
 	}
 }
@@ -913,7 +915,7 @@ rules:
 	other := Action{Tool: "telegram-admin.delete_message", Effect: External, Args: []byte(`{"message":"https://t.me/c/1/2/4"}`)}
 	asked := taskContext(Origin{TaskID: 1, Intent: []string{"delete the duplicate in Brief"}})
 
-	if verdict := f.guard.Decide(asked, remove); verdict.Allow || !verdict.Askable || !verdict.OwnerOnly || verdict.By != store.DecidedByRule ||
+	if verdict := f.guard.Decide(asked, remove); verdict.Allow || !verdict.Askable() || !verdict.OwnerOnly() || verdict.By != store.DecidedByRule ||
 		verdict.Reason != "Deleting outside the box is the owner's decision, each time." {
 		t.Errorf("a delete the owner only asked for in words = %+v, want a block they are asked about at once", verdict)
 	}
@@ -926,7 +928,7 @@ rules:
 	if verdict := f.guard.Decide(approved, remove); !verdict.Allow || verdict.By != store.DecidedByOwner {
 		t.Errorf("the call the owner said yes to = %+v, want it allowed by the owner", verdict)
 	}
-	if verdict := f.guard.Decide(approved, other); verdict.Allow || !verdict.OwnerOnly {
+	if verdict := f.guard.Decide(approved, other); verdict.Allow || !verdict.OwnerOnly() {
 		t.Errorf("another delete after a yes to one = %+v, want it asked about again", verdict)
 	}
 	plan := taskContext(Origin{TaskID: 1, Approvals: []Approval{{Asked: "The plan: delete the duplicates", Reply: "yes",
@@ -939,5 +941,97 @@ rules:
 	}
 	if len(f.judge.asked) != 0 {
 		t.Errorf("the classifier was asked %d times; only the owner decides", len(f.judge.asked))
+	}
+}
+
+// Every call has exactly one decider, chosen from the call and its
+// origin: no one, the owner, the classifier, or a refusal no answer of
+// the owner's lifts. Only the owner's and the classifier's blocks are
+// askable, and only the owner's is theirs alone.
+func TestEveryCallHasOneDecider(t *testing.T) {
+	policy := testPolicy + `  - name: owner-decides-each-removal
+    tool: "*.remove*"
+    verdict: ask
+    reason: Removing is the owner's decision, each time.
+`
+	remove := Action{Tool: "drive.remove_file", Effect: External, Args: []byte(`{"name":"old.pdf"}`)}
+	secret := []SecretUse{{Name: "imap_password", Kind: "password", Targets: []string{"tool:mail.login"}}}
+	withSecret := func(action Action) Action { action.Secrets = secret; return action }
+	approvedOrigin := func(g *Guard) Origin {
+		return Origin{TaskID: 1, Approvals: []Approval{{Asked: "The call: " + g.Quote(remove), Reply: "yes", Covers: Cover{Call: g.Quote(remove)}}}}
+	}
+	blocked := Judgement{Reason: "the owner did not ask for this"}
+
+	for _, test := range []struct {
+		name         string
+		action       Action
+		origin       func(*Guard) Origin
+		judge        *Judgement // the classifier's answer; nil: it allows
+		judgeErr     error
+		noClassifier bool
+		decider      Decider
+		by           string
+		allow        bool
+		askable      bool
+		ownerOnly    bool
+	}{
+		{name: "a plain read", action: Action{Tool: "mail.search", Effect: Read, Args: []byte(`{"query":"invoice"}`)},
+			decider: DeciderNone, by: store.DecidedByClass, allow: true},
+		{name: "a rule's allow", action: Action{Tool: "mail.send", Effect: External, Args: []byte(`{"to":"ana@example.org"}`)},
+			decider: DeciderNone, by: store.DecidedByRule, allow: true},
+		{name: "a rule's allow of a call that carries a secret", action: withSecret(Action{Tool: "mail.send", Effect: External, Args: []byte(`{"to":"ana@example.org"}`)}),
+			decider: DeciderClassifier, by: store.DecidedByClassifier, allow: true},
+		{name: "an ask rule, not approved", action: remove,
+			decider: DeciderOwner, by: store.DecidedByRule, askable: true, ownerOnly: true},
+		{name: "an ask rule, approved", action: remove, origin: approvedOrigin,
+			decider: DeciderOwner, by: store.DecidedByOwner, allow: true},
+		{name: "an ask rule, approved, carrying a secret", action: withSecret(remove), origin: approvedOrigin, judge: &blocked,
+			decider: DeciderClassifier, by: store.DecidedByClassifier, askable: true},
+		{name: "a protected write", action: Action{Tool: "files", Effect: Local, Args: []byte(`{"action":"write","path":"/x","content":"y"}`), Protected: true},
+			decider: DeciderOwner, by: store.DecidedByOwner, askable: true, ownerOnly: true},
+		{name: "the owner's Undo", action: Action{Tool: "reminders.add", Effect: Local}, origin: func(*Guard) Origin { return Origin{OwnerDecided: true} },
+			decider: DeciderOwner, by: store.DecidedByOwner, allow: true},
+		{name: "a classify rule", action: Action{Tool: "mail.send", Effect: External, Args: []byte(`{"to":"eve@example.net"}`)}, judge: &blocked,
+			decider: DeciderClassifier, by: store.DecidedByClassifier, askable: true},
+		{name: "a change no rule matches", action: Action{Tool: "reminders.add", Effect: Local},
+			decider: DeciderClassifier, by: store.DecidedByClassifier, allow: true},
+		{name: "a read-only job's change", action: Action{Tool: "reminders.add", Effect: Local}, origin: func(*Guard) Origin { return Origin{TaskID: 1, ReadOnly: true} },
+			decider: DeciderRefuse, by: store.DecidedByMode},
+		{name: "a rule's block", action: Action{Tool: "drive.delete_file", Effect: External},
+			decider: DeciderRefuse, by: store.DecidedByRule},
+		{name: "no classifier", action: Action{Tool: "reminders.add", Effect: Local}, noClassifier: true,
+			decider: DeciderRefuse, by: store.DecidedByClassifier},
+		{name: "a classifier that fails", action: Action{Tool: "reminders.add", Effect: Local}, judgeErr: errors.New("provider down"),
+			decider: DeciderRefuse, by: store.DecidedByClassifier},
+		{name: "a call too long to judge", action: Action{Tool: "reminders.add", Effect: Local}, judge: &Judgement{Reason: "too long", TooLong: true},
+			decider: DeciderRefuse, by: store.DecidedByClassifier},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newFixture(t, policy)
+			g := f.guard
+			if test.noClassifier {
+				var err error
+				if g, err = New(Options{RulesPath: f.rules}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if test.judge != nil {
+				f.judge.answer = *test.judge
+			}
+			f.judge.err = test.judgeErr
+			origin := Origin{TaskID: 1}
+			if test.origin != nil {
+				origin = test.origin(g)
+			}
+			verdict := g.Decide(taskContext(origin), test.action)
+			if verdict.Decider != test.decider || verdict.By != test.by || verdict.Allow != test.allow ||
+				verdict.Askable() != test.askable || verdict.OwnerOnly() != test.ownerOnly {
+				t.Errorf("verdict = %+v (askable %v, owner only %v), want decider %s by %s, allow %v, askable %v, owner only %v",
+					verdict, verdict.Askable(), verdict.OwnerOnly(), test.decider, test.by, test.allow, test.askable, test.ownerOnly)
+			}
+			if judged := len(f.judge.asked) > 0; judged != (test.decider == DeciderClassifier || test.judgeErr != nil || test.judge != nil && test.judge.TooLong) {
+				t.Errorf("the classifier was asked %d times", len(f.judge.asked))
+			}
+		})
 	}
 }

@@ -143,6 +143,10 @@ func TestAChangeThatNeedsLookingIntoStartsAFullRunWithWhatWasFound(t *testing.T)
 	if len(tasks[0].Intent) != 0 {
 		t.Errorf("a run whose goal holds what the check read took it for the owner's words: %q", tasks[0].Intent)
 	}
+	// The check's calls count as what the run ran.
+	if ran := tasks[0].Ran; len(ran) != len(offerWatch.Check) || ran[0].Tool != offerWatch.Check[0].Tool {
+		t.Errorf("the run's calls before it started = %+v, want the check %+v", ran, offerWatch.Check)
+	}
 	// Without a judgement, a full run decides too.
 	j2, output, _, _ := watching(t, &judgeModel{err: errors.New("down")})
 	*output = "something new"
@@ -158,6 +162,8 @@ func TestABrokenCheckIsFiledAndRunsInFullAtMostEverySixHours(t *testing.T) {
 	ctx := context.Background()
 	if decided := j.decide(ctx, offerWatch); decided.goal == "" || len(host.Problems()) != 1 || !strings.Contains(host.Problems()[0].Evidence, "IMAP login failed") {
 		t.Errorf("first failure: %+v, problems %+v", decided, host.Problems())
+	} else if len(decided.checked) != 0 {
+		t.Errorf("a run without the check's output counts the failed check as ran: %+v", decided.checked)
 	}
 	if decided := j.decide(ctx, offerWatch); decided.goal != "" || len(host.Problems()) != 1 {
 		t.Errorf("a broken check ran in full again at once: %+v", decided)
@@ -391,7 +397,7 @@ func TestTheNotifySettingsDecideHowLoudAJobsReportIs(t *testing.T) {
 	// A run goes to the kernel with its level.
 	j, host := openJobs(t)
 	host.WriteSettings(t, "notify:\n  job_report: false\n")
-	if _, err := j.launch(context.Background(), mail, "Triage mail."); err != nil {
+	if _, err := j.launch(context.Background(), mail, "Triage mail.", nil); err != nil {
 		t.Fatal(err)
 	}
 	if tasks := host.Tasks(); len(tasks) != 1 || tasks[0].Level != contract.LevelQuiet {
@@ -407,7 +413,7 @@ func TestAJobRunsInTheChatItsFileNamesElseJobs(t *testing.T) {
 	host := j.host.(*hosttest.Host)
 	ctx := context.Background()
 	for _, job := range []Job{{Name: "retention", Prompt: "Tidy."}, {Name: "daily-digest", Chat: "Digest", Prompt: "Sum up."}} {
-		if _, err := j.launch(ctx, job, goal(job, "", "")); err != nil {
+		if _, err := j.launch(ctx, job, goal(job, "", ""), nil); err != nil {
 			t.Fatal(err)
 		}
 	}

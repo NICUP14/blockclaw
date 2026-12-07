@@ -1,11 +1,9 @@
 // How a tool call carries a secret: the placeholders in its arguments are
-// filled in for the lead task alone, where the secrets' targets allow and
-// the guard's classifier agrees.
+// filled in once the guard's gate allows them (guard.DecideSecrets).
 
 package abilities
 
 import (
-	"context"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -17,53 +15,13 @@ import (
 	"blockclaw/internal/secrets"
 )
 
-// carrying is a call that carries secrets, while it is being made.
-type carrying struct {
-	refs []secrets.Ref
-	dest secrets.Destination
-}
-
-// prepareSecrets checks a call that carries secrets before the guard
-// judges it: the lead task alone, and each secret's targets. It fills in
-// what the guard's classifier is shown. A non-nil result is the refusal.
-func (s *Service) prepareSecrets(ctx context.Context, action *guard.Action, refs []secrets.Ref) (*carrying, *contract.Result) {
-	c := &carrying{refs: refs, dest: secrets.Destination{Kind: secrets.TargetTool, Name: action.Tool}}
-	if guard.OriginFrom(ctx).WorkerID != 0 {
-		return nil, s.refuseSecrets(ctx, c, *action, guard.Verdict{By: secrets.ByLead, Reason: "only the lead task may use a secret; a worker never does"})
-	}
-	for _, ref := range refs {
-		if err := s.secrets.Check(ref, c.dest); err != nil {
-			return nil, s.refuseSecrets(ctx, c, *action, guard.Verdict{By: secrets.ByTarget, Reason: err.Error()})
-		}
-	}
-	seen := map[string]bool{}
-	for _, ref := range refs {
-		if !seen[ref.Name] {
-			seen[ref.Name] = true
-			described, _ := s.secrets.Describe(ref.Name)
-			action.Secrets = append(action.Secrets, guard.DescribeSecret(described))
-		}
-	}
-	action.Destination = c.dest.String()
-	return c, nil
-}
-
-// refuseSecrets records a refusal, for the call and for each secret, and
-// returns its result: blocked, for the owner to be asked, when the
-// classifier refused; a plain error when a target or the lead rule did,
-// which no answer of the owner's changes.
-func (s *Service) refuseSecrets(ctx context.Context, c *carrying, action guard.Action, verdict guard.Verdict) *contract.Result {
-	s.recordSecrets(ctx, c, false, verdict.By, verdict.Reason)
-	s.guard.Record(ctx, action, verdict, guard.Outcome{})
-	result := contract.BlockResult(fmt.Sprintf("Blocked: %s was not called with the secret %s: %s. Nothing was sent.",
-		action.Tool, refNames(c.refs), verdict.Reason), s.guard.Quote(action), verdict)
-	return &result
-}
-
-func (s *Service) recordSecrets(ctx context.Context, c *carrying, allowed bool, by, reason string) {
-	for _, ref := range c.refs {
-		s.secrets.Record(ctx, secrets.Use{Ref: ref, Kind: s.secrets.Kind(ref), To: c.dest, Allowed: allowed, By: by, Reason: reason})
-	}
+// secretsRefused is the result of a call refused with the secrets it
+// carries: blocked, for the owner to be asked, when the classifier
+// refused; a plain error when a target or the lead rule did, which no
+// answer of the owner's changes. The guard recorded the refusal.
+func (s *Service) secretsRefused(action guard.Action, refs []secrets.Ref, verdict guard.Verdict) contract.Result {
+	return contract.BlockResult(fmt.Sprintf("Blocked: %s was not called with the secret %s: %s. Nothing was sent.",
+		action.Tool, refNames(refs), verdict.Reason), s.guard.Quote(action), verdict)
 }
 
 func refNames(refs []secrets.Ref) string {

@@ -444,6 +444,31 @@ func TestAWatchEndsWhenItsRunSaysItIsDone(t *testing.T) {
 	}
 }
 
+// A job's check runs before its run starts, outside the task: its calls
+// are still named under the result, and shown to the result check.
+func TestACallMadeForATaskBeforeItStartedCountsAsRan(t *testing.T) {
+	f := newFixture(t)
+	checker := &fakeChecker{verdict: func(assist.ResultInput) assist.ResultVerdict { return assist.ResultVerdict{OK: true} }}
+	f.engine.Checker = checker
+	f.model.answer = func(modelCall) (provider.Response, error) {
+		return use(toolReport, `{"kind":"result","text":"Two new stories, none on your topics."}`)
+	}
+	f.start()
+	task, err := f.engine.Submit(context.Background(), Submission{Chat: f.chat, Text: "Tell me about news that matters to me.",
+		Module: "jobs", Label: "news", ReadOnly: true,
+		Ran: []contract.Call{{Tool: "news.check", Args: json.RawMessage(`{}`)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.await(task.ID, store.TaskDone)
+	if report := f.lastPost(); !strings.Contains(report.Text, "_Ran: news.check_") {
+		t.Errorf("the result does not name the check that ran:\n%s", report.Text)
+	}
+	if seen := checker.seen(); len(seen) != 1 || len(seen[0].Ran) != 1 || !strings.HasPrefix(seen[0].Ran[0], "news.check") {
+		t.Errorf("the result check was not shown the check: %+v", seen)
+	}
+}
+
 // Not only facts: a reminder or a watch a task set is shown to the check
 // too, whatever ability made it.
 func TestEveryChangeIsChecked(t *testing.T) {

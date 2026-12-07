@@ -48,18 +48,12 @@ func Defaults() Settings {
 
 // limits returns the settings in force.
 func (r *Reminders) limits() Settings {
-	if r.config == nil {
-		return Defaults()
-	}
 	return r.config.Get()
 }
 
 // Health implements contract.HealthReporter: a settings file that is not
 // used.
 func (r *Reminders) Health(context.Context) []string {
-	if r.config == nil {
-		return nil
-	}
 	return r.config.Health()
 }
 

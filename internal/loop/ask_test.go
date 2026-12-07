@@ -38,7 +38,7 @@ func TestBlocksOfOneStepAreAskedAboutAsOnePlanAndAYesAllowsEach(t *testing.T) {
 	f.judge.decide = approvedShell
 	f.model.answer = func(call modelCall) (provider.Response, error) {
 		switch last := call.last(); {
-		case call.turns() == 0, strings.Contains(last, "The owner approved your plan"):
+		case call.turns() == 0, strings.Contains(last, "The owner approved: your plan\nNothing has run yet."):
 			return saying("Both folders are left over from the old build.", toolShell, shellOne, toolShell, shellTwo)
 		case strings.Count(last, "was not allowed") == 2:
 			return use(toolReport, planOneTwo)
@@ -78,7 +78,8 @@ func TestBlocksOfOneStepAreAskedAboutAsOnePlanAndAYesAllowsEach(t *testing.T) {
 	}
 	owner := f.ownerWords(task.ID)
 	for _, args := range []string{`{"box":"default","cmd":"rm old/one"}`, `{"box":"default","cmd":"rm old/two"}`} {
-		want := guard.Approval{Asked: "The call: shell " + args, Reply: "yes", Covers: guard.Cover{Call: "shell " + args}}
+		want := guard.Approval{Asked: "The call: shell " + args + "\n(asked in: Claw's plan: Remove the two folders left over from the old build.)",
+			Reply: "yes", Covers: guard.Cover{Call: "shell " + args}}
 		if !slices.ContainsFunc(owner.Approvals, func(approval guard.Approval) bool { return reflect.DeepEqual(approval, want) }) {
 			t.Errorf("approvals = %+v, want an approval of exactly %s", owner.Approvals, args)
 		}
@@ -112,7 +113,7 @@ func TestAnAnswerInWordsStopsThePlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.await(task.ID, store.TaskDone)
-	if !strings.Contains(told, "The owner answered instead of approving your plan: what are you deleting?\nNothing blocked was done.") ||
+	if told != "The owner answered instead: what are you deleting?\nNothing asked about was done." ||
 		strings.Contains(told, "Stop your plan") {
 		t.Errorf("the model was told %q", told)
 	}
@@ -153,7 +154,7 @@ func TestAnAnswerStandsForTheSameToolForTheRestOfTheStep(t *testing.T) {
 	if questions := len(f.posts()) - 1; questions != 1 {
 		t.Errorf("%d questions were posted, want one: %+v", questions, f.posts())
 	}
-	if !strings.Contains(told, "Not asked again: the owner already answered about files in this step") || !strings.Contains(told, "which mailbox?") {
+	if !strings.Contains(told, "Not asked again: the owner already answered about this in this step: The owner answered instead: which mailbox?\n") {
 		t.Errorf("the model was told %q", told)
 	}
 	if inbox, _ := f.core.Inbox(task.ID); len(inbox) != 0 {
@@ -270,7 +271,7 @@ func TestCallsMadeAgainTogetherAreAllowedOnlyAsTheOwnerPicks(t *testing.T) {
 		switch last := call.last(); {
 		case call.turns() == 0, strings.Count(last, "was not allowed") == 2:
 			return use(toolShell, shellOne, toolShell, shellTwo)
-		case strings.Contains(last, "allowed only other calls") && strings.Contains(last, "The owner allowed shell"):
+		case strings.Count(last, "The owner approved only: 2. shell {\"box\":\"default\",\"cmd\":\"rm old/two\"}\n") == 2:
 			return use(toolShell, shellTwo)
 		case strings.Contains(last, "ran rm old/two"):
 			return say("Removed old/two.")
@@ -313,11 +314,10 @@ func TestCallsMadeAgainTogetherAreAllowedOnlyAsTheOwnerPicks(t *testing.T) {
 	if ran := f.shellsRun(); len(ran) != 1 || !strings.HasSuffix(ran[0], ": rm old/two") {
 		t.Errorf("ran %q, want the picked command alone", ran)
 	}
-	intent, _ := f.core.Intent(task.ID)
-	if slices.ContainsFunc(intent, func(line string) bool {
-		return strings.Contains(line, "rm old/one") && strings.HasPrefix(line, "The owner approved")
-	}) {
-		t.Errorf("intent = %q: the call not picked was approved", intent)
+	two := `shell {"box":"default","cmd":"rm old/two"}`
+	want := guard.Approval{Asked: "The call: " + two + "\n(asked in: Claw wants to do 2 things, listed below.)", Reply: "2", Covers: guard.Cover{Call: two}}
+	if approvals := f.ownerWords(task.ID).Approvals; !reflect.DeepEqual(approvals, []guard.Approval{want}) {
+		t.Errorf("approvals = %+v, want the picked call alone", approvals)
 	}
 }
 
@@ -337,7 +337,7 @@ func approvedRequest(origin guard.Origin, action guard.Action) bool {
 	json.Unmarshal(action.Args, &args)
 	target := strings.TrimPrefix(args.Cmd, "rm ")
 	return slices.ContainsFunc(origin.Approvals, func(approval guard.Approval) bool {
-		return strings.HasPrefix(approval.Asked, "Request ") && strings.HasSuffix(approval.Asked, ": Remove "+target) &&
+		return strings.HasPrefix(approval.Asked, "Request ") && strings.Contains(approval.Asked, ": Remove "+target+"\n(asked in: ") &&
 			approval.Covers.Covers(action.Tool, action.Quoted)
 	})
 }
@@ -386,7 +386,7 @@ func TestAYesApprovesAQuestionAboutOneRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.await(task.ID, store.TaskDone)
-	want := guard.Approval{Asked: "The question: May I send it?\n\nSend the offer to ana@example.org", Reply: "yes", Covers: guard.Cover{Any: true}}
+	want := guard.Approval{Asked: "Everything the question asks\n(asked in: May I send it?\n\nSend the offer to ana@example.org)", Reply: "yes", Covers: guard.Cover{Any: true}}
 	if owner := f.ownerWords(task.ID); !reflect.DeepEqual(owner.Approvals, []guard.Approval{want}) || slices.Contains(owner.Intent, "yes") {
 		t.Errorf("owner's words = %+v, want the yes as an approval of the question with its request", owner)
 	}
@@ -425,7 +425,7 @@ func TestAYesToSeveralRequestsApprovesNoneAndAsksWhich(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := f.await(task.ID, store.TaskDone)
-	if !strings.Contains(done.Result, "without picking which requests they approve, so none of them is approved") {
+	if done.Result != "The owner answered instead: yes, go on\nNothing asked about was done." {
 		t.Errorf("the model was told %q", done.Result)
 	}
 	if questions := len(f.posts()) - 1; questions != 2 {
@@ -451,7 +451,7 @@ func TestPickingOneRequestApprovesOnlyThatRequest(t *testing.T) {
 	if ran := f.shellsRun(); len(ran) != 1 || !strings.HasSuffix(ran[0], ": rm old/two") {
 		t.Errorf("ran %q, want request 2's command alone", ran)
 	}
-	if shown := asked(f.ownerWords(task.ID).Approvals); !slices.Equal(shown, []string{`Request 2 of the question "Both folders look unused. Which may I remove?": Remove old/two`}) {
+	if shown := asked(f.ownerWords(task.ID).Approvals); !slices.Equal(shown, []string{"Request 2: Remove old/two\n(asked in: Both folders look unused. Which may I remove?)"}) {
 		t.Errorf("approved %q, want request 2 alone", shown)
 	}
 	if asked, _ := f.judge.heard(); len(asked) != 2 {
@@ -468,7 +468,7 @@ func TestPickingSeveralRequestsByNumberApprovesOnlyThose(t *testing.T) {
 		switch last := call.last(); {
 		case call.turns() == 0:
 			return use(toolReport, threeRequests)
-		case strings.Contains(last, "The owner approved only these requests:"):
+		case strings.Contains(last, "The owner approved only: 1. Remove old/one; 3. Remove old/three\n"):
 			return use(toolShell, shellOne, toolShell, shellTwo, toolShell, shellThree)
 		}
 		return say("Done what was allowed.")
@@ -490,8 +490,8 @@ func TestPickingSeveralRequestsByNumberApprovesOnlyThose(t *testing.T) {
 		t.Errorf("ran %q, want requests 1 and 3's commands alone", ran)
 	}
 	if shown := asked(f.ownerWords(task.ID).Approvals); !slices.Equal(shown, []string{
-		`Request 1 of the question "These folders look unused. Which may I remove?": Remove old/one`,
-		`Request 3 of the question "These folders look unused. Which may I remove?": Remove old/three`,
+		"Request 1: Remove old/one\n(asked in: These folders look unused. Which may I remove?)",
+		"Request 3: Remove old/three\n(asked in: These folders look unused. Which may I remove?)",
 	}) {
 		t.Errorf("approved %q, want requests 1 and 3 alone", shown)
 	}
@@ -519,9 +519,8 @@ func TestAnAnswerThatIsNotOnlyNumbersOfTheRequestsApprovesNone(t *testing.T) {
 				t.Errorf("asked back %q", again.Text)
 			}
 			f.await(task.ID, store.TaskWaiting)
-			intent, _ := f.core.Intent(task.ID)
-			if slices.ContainsFunc(intent, func(line string) bool { return strings.HasPrefix(line, "The owner approved") }) {
-				t.Errorf("intent = %q: %q approved a request", intent, answer)
+			if approvals := f.ownerWords(task.ID).Approvals; len(approvals) != 0 {
+				t.Errorf("approvals = %+v: %q approved a request", approvals, answer)
 			}
 			if ran := f.shellsRun(); len(ran) != 0 {
 				t.Errorf("ran %q after %q", ran, answer)
@@ -557,7 +556,7 @@ func TestAPlanOfSeveralRequestsIsApprovedAsTheOwnerPicks(t *testing.T) {
 	f.judge.decide = approvedRequest
 	f.model.answer = func(call modelCall) (provider.Response, error) {
 		switch last := call.last(); {
-		case call.turns() == 0, strings.Contains(last, "The owner approved only these requests of your plan"):
+		case call.turns() == 0, strings.Contains(last, "The owner approved only: 1. Remove old/one\n"):
 			return use(toolShell, shellOne, toolShell, shellTwo)
 		case strings.Count(last, "was not allowed") == 2:
 			return use(toolReport, `{"kind":"plan","text":"Remove the folders left over from the old build.","requests":["Remove old/one","Remove old/two"]}`)
@@ -580,7 +579,7 @@ func TestAPlanOfSeveralRequestsIsApprovedAsTheOwnerPicks(t *testing.T) {
 	if ran := f.shellsRun(); len(ran) != 1 || !strings.HasSuffix(ran[0], ": rm old/one") {
 		t.Errorf("ran %q, want request 1's command alone", ran)
 	}
-	want := guard.Approval{Asked: `Request 1 of the plan "Remove the folders left over from the old build.": Remove old/one`, Reply: "1",
+	want := guard.Approval{Asked: "Request 1: Remove old/one\n(asked in: Claw's plan: Remove the folders left over from the old build.)", Reply: "1",
 		Covers: guard.Cover{Tools: []string{"shell"}}}
 	if approvals := f.ownerWords(task.ID).Approvals; !reflect.DeepEqual(approvals, []guard.Approval{want}) {
 		t.Errorf("approvals = %+v, want %+v: the request alone, covering the tools blocked under the plan", approvals, want)
@@ -742,7 +741,7 @@ rules:
 	f.judge.decide = func(guard.Origin, guard.Action) bool { return true }
 	f.model.answer = func(call modelCall) (provider.Response, error) {
 		switch last := call.last(); {
-		case call.turns() == 0, strings.Contains(last, "The owner allowed"):
+		case call.turns() == 0, strings.Contains(last, "The owner approved: shell"):
 			return use(toolShell, shellOne)
 		case strings.Contains(last, "ran rm old/one"):
 			return say("Removed it.")

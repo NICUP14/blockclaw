@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -245,10 +247,5 @@ func propertyNames(schema json.RawMessage) []string {
 	if json.Unmarshal(schema, &decoded) != nil {
 		return nil
 	}
-	names := make([]string, 0, len(decoded.Properties))
-	for name := range decoded.Properties {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
+	return slices.Sorted(maps.Keys(decoded.Properties))
 }

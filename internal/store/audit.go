@@ -200,7 +200,6 @@ type ToolStats struct {
 	Ability      string // the part of the tool name before the first dot
 	Calls        int64
 	Blocked      int64
-	Failed       int64
 	ResultTokens int64
 	CostUSD      float64
 }
@@ -211,7 +210,6 @@ func (a *Audit) StatsByAbility(from, to time.Time) ([]ToolStats, error) {
 		SELECT CASE WHEN instr(tool, '.') > 0 THEN substr(tool, 1, instr(tool, '.') - 1) ELSE tool END,
 		       COUNT(*),
 		       SUM(verdict = 'block'),
-		       SUM(verdict = 'allow' AND ok = 0),
 		       SUM(result_tokens),
 		       SUM(cost_usd)
 		FROM calls WHERE ts >= ? AND ts < ? AND effect != 'secret' GROUP BY 1 ORDER BY 2 DESC, 1`, toUnix(from), toUnix(to))
@@ -220,7 +218,7 @@ func (a *Audit) StatsByAbility(from, to time.Time) ([]ToolStats, error) {
 	}
 	return collect(rows, func(row interface{ Scan(...any) error }) (ToolStats, error) {
 		var s ToolStats
-		err := row.Scan(&s.Ability, &s.Calls, &s.Blocked, &s.Failed, &s.ResultTokens, &s.CostUSD)
+		err := row.Scan(&s.Ability, &s.Calls, &s.Blocked, &s.ResultTokens, &s.CostUSD)
 		return s, err
 	})
 }

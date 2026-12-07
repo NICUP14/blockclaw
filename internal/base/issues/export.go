@@ -1,6 +1,7 @@
 package issues
 
 import (
+	"blockclaw/internal/base/internal/toolcall"
 	"fmt"
 	"io"
 	"strings"
@@ -22,7 +23,7 @@ func (l *Log) ExportMarkdown(w io.Writer, f Filter) error {
 	if len(issues) == 0 {
 		doc.WriteString("No issues.\n")
 	} else {
-		fmt.Fprintf(&doc, "%s, most recently seen first.\n", plural(len(issues), "issue"))
+		fmt.Fprintf(&doc, "%s, most recently seen first.\n", toolcall.Plural(len(issues), "issue"))
 	}
 	for _, issue := range issues {
 		writeIssue(&doc, issue)
@@ -86,11 +87,4 @@ func orDash(text string) string {
 		return "-"
 	}
 	return text
-}
-
-func plural(count int, noun string) string {
-	if count == 1 {
-		return "1 " + noun
-	}
-	return fmt.Sprintf("%d %ss", count, noun)
 }

@@ -262,7 +262,7 @@ func (l *Library) toolList() (string, error) {
 		if d.Sections == 0 {
 			fmt.Fprintf(&out, "%s — not indexed: %s", d.Name, d.unindexedReason())
 		} else {
-			fmt.Fprintf(&out, "%s — %s, %d characters", d.Name, plural(d.Sections, "section"), d.Chars)
+			fmt.Fprintf(&out, "%s — %s, %d characters", d.Name, toolcall.Plural(d.Sections, "section"), d.Chars)
 		}
 		out.WriteString("\n")
 	}
@@ -319,7 +319,7 @@ func (l *Library) toolOutline(raw json.RawMessage) (string, error) {
 func formatOutline(doc document, entries []outlineEntry, most, levels int) string {
 	var notes []string
 	if len(entries) > most {
-		notes = append(notes, fmt.Sprintf("The outline has %d headings; only the top %s are shown. Use search to reach the sections below them.", len(entries), plural(levels, "heading level")))
+		notes = append(notes, fmt.Sprintf("The outline has %d headings; only the top %s are shown. Use search to reach the sections below them.", len(entries), toolcall.Plural(levels, "heading level")))
 		entries = topLevels(entries, levels)
 	}
 	if hidden := len(entries) - most; hidden > 0 {
@@ -328,7 +328,7 @@ func formatOutline(doc document, entries []outlineEntry, most, levels int) strin
 	}
 
 	var out strings.Builder
-	fmt.Fprintf(&out, "%s: %s, %d characters. Read one with section \"%s#N\".\n", doc.Name, plural(doc.Sections, "section"), doc.Chars, doc.Name)
+	fmt.Fprintf(&out, "%s: %s, %d characters. Read one with section \"%s#N\".\n", doc.Name, toolcall.Plural(doc.Sections, "section"), doc.Chars, doc.Name)
 	top := shallowestLevel(entries)
 	for _, e := range entries {
 		indent := strings.Repeat("  ", max(0, e.Level-top))
@@ -550,11 +550,4 @@ func (l *Library) toolRead(raw json.RawMessage) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("%s — %s\n\n%s", sectionID(doc.Name, ordinal), s.Label(), s.Body), nil
-}
-
-func plural(count int, noun string) string {
-	if count == 1 {
-		return "1 " + noun
-	}
-	return fmt.Sprintf("%d %ss", count, noun)
 }

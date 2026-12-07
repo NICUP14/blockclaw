@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -49,10 +50,11 @@ type Rule struct {
 	// "*.*delete*", or a list of them, any of which may match. A star
 	// matches any run of characters.
 	Tool Patterns `yaml:"tool"`
-	// Effect limits the rule to tools of one effect class. Rules apply to
-	// external tools unless they say otherwise; a rule for read or local
-	// tools decides for them just as one for external tools does.
-	Effect Effect `yaml:"effect"`
+	// Effect limits the rule to tools of one effect class, or of any of a
+	// list of them. Rules apply to external tools unless they say
+	// otherwise; a rule for read or local tools decides for them just as
+	// one for external tools does.
+	Effect Effects `yaml:"effect"`
 	// Args are conditions on the call's arguments; all must hold.
 	Args map[string]Matcher `yaml:"args"`
 	// Verdict is RuleAllow, RuleAsk, RuleBlock or RuleClassify.
@@ -81,6 +83,27 @@ func (p *Patterns) UnmarshalYAML(node *yaml.Node) error {
 	*p = list
 	return nil
 }
+
+// Effects are one effect class or several; rules.yaml writes one as a
+// plain string and several as a list.
+type Effects []Effect
+
+// UnmarshalYAML reads one effect or a list of them.
+func (e *Effects) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.ScalarNode {
+		*e = Effects{Effect(node.Value)}
+		return nil
+	}
+	var list []Effect
+	if err := node.Decode(&list); err != nil {
+		return errors.New("effect must be an effect or a list of effects")
+	}
+	*e = list
+	return nil
+}
+
+// Has reports whether the rule applies to tools of this effect class.
+func (e Effects) Has(effect Effect) bool { return slices.Contains(e, effect) }
 
 // matchesTool reports whether any of the rule's tool patterns matches
 // the full tool name.
@@ -174,10 +197,13 @@ func (r *Rules) compile() error {
 			}
 			rule.tool = append(rule.tool, globPattern(pattern))
 		}
-		if rule.Effect == "" {
-			rule.Effect = External
-		} else if _, err := ParseEffect(string(rule.Effect)); err != nil {
-			return fmt.Errorf("%s: %w", label, err)
+		if len(rule.Effect) == 0 {
+			rule.Effect = Effects{External}
+		}
+		for _, effect := range rule.Effect {
+			if _, err := ParseEffect(string(effect)); err != nil {
+				return fmt.Errorf("%s: %w", label, err)
+			}
 		}
 		switch rule.Verdict {
 		case RuleAllow, RuleAsk, RuleBlock, RuleClassify:
@@ -247,7 +273,7 @@ func (r *Rules) Match(action Action) *Rule {
 	}
 	for i := range r.Rules {
 		rule := &r.Rules[i]
-		if rule.Effect != action.Effect || !rule.matchesTool(action.Tool) {
+		if !rule.Effect.Has(action.Effect) || !rule.matchesTool(action.Tool) {
 			continue
 		}
 		if rule.argsMatch(args, r.Lists) {
@@ -387,21 +413,4 @@ func domainOf(value string) string {
 	}
 	at := strings.LastIndex(value, "@")
 	return strings.TrimRight(strings.TrimSpace(value[at+1:]), ">")
-}
-
-func globPatterns(globs []string) []*regexp.Regexp {
-	patterns := make([]*regexp.Regexp, len(globs))
-	for i, glob := range globs {
-		patterns[i] = globPattern(glob)
-	}
-	return patterns
-}
-
-func matchesAny(patterns []*regexp.Regexp, tool string) bool {
-	for _, pattern := range patterns {
-		if pattern.MatchString(tool) {
-			return true
-		}
-	}
-	return false
 }

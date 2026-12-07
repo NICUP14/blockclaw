@@ -68,22 +68,22 @@ func (s *Service) Call(ctx context.Context, fullName string, args json.RawMessag
 	}
 	// A block the owner is asked about says what the tool does.
 	about := textutil.FirstSentence(hit.Description, 200)
-	// A call that carries secrets is checked before the guard judges it,
-	// and the guard is told which ones and where they would go.
-	var carry *carrying
+	// A call that carries secrets goes through the guard's gate for them,
+	// with where they would go.
 	refs, err := secrets.RefsJSON(args)
 	if err != nil {
 		return contract.ErrorResult(fmt.Sprintf("%s was not called: %v. Nothing was sent.", action.Tool, err)), nil
 	}
+	var carried *guard.Carried
+	var verdict guard.Verdict
 	if len(refs) > 0 {
-		var stop *contract.Result
-		if carry, stop = s.prepareSecrets(ctx, &action, refs); stop != nil {
-			return stop.Describing(action.Tool, about), nil
-		}
+		carried = &guard.Carried{Store: s.secrets, Refs: refs, To: secrets.Destination{Kind: secrets.TargetTool, Name: action.Tool}}
+		verdict = s.guard.DecideSecrets(ctx, action, *carried)
+	} else {
+		verdict = s.guard.Decide(ctx, action)
 	}
-	verdict := s.guard.Decide(ctx, action)
-	if !verdict.Allow && carry != nil {
-		return s.refuseSecrets(ctx, carry, action, verdict).Describing(action.Tool, about), nil
+	if !verdict.Allow && carried != nil {
+		return s.secretsRefused(action, refs, verdict).Describing(action.Tool, about), nil
 	}
 	if !verdict.Allow {
 		s.guard.Record(ctx, action, verdict, guard.Outcome{})
@@ -91,12 +91,14 @@ func (s *Service) Call(ctx context.Context, fullName string, args json.RawMessag
 	}
 
 	callArgs := args
-	if carry != nil {
-		filled, err := s.secrets.FillJSON(args, carry.dest)
+	if carried != nil {
+		filled, err := s.secrets.FillJSON(args, carried.To)
 		if err != nil {
-			return *s.refuseSecrets(ctx, carry, action, guard.Verdict{By: secrets.ByTarget, Reason: err.Error()}), nil
+			refused := guard.Verdict{Decider: guard.DeciderRefuse, By: secrets.ByTarget, Reason: err.Error()}
+			s.guard.RecordSecrets(ctx, action, *carried, refused)
+			return s.secretsRefused(action, refs, refused), nil
 		}
-		s.recordSecrets(ctx, carry, true, verdict.By, verdict.Reason)
+		s.guard.RecordSecrets(ctx, action, *carried, verdict)
 		callArgs = filled
 	}
 
@@ -133,7 +135,9 @@ func (s *Service) Call(ctx context.Context, fullName string, args json.RawMessag
 	return contract.Allowed(result, s.guard.Quote(action), verdict), nil
 }
 
-// lookup finds a tool in the index, including the synthetic read_resource.
+// lookup finds a tool in the index, including the synthetic read_resource
+// of an ability that offers documents. Each takes its effect through
+// effectOf, read_resource declared a read like any tool that only looks.
 func (s *Service) lookup(ability, tool string) (Hit, bool, error) {
 	hit, found, err := s.index.Tool(ability, tool)
 	if found {
@@ -149,7 +153,7 @@ func (s *Service) lookup(ability, tool string) (Hit, bool, error) {
 	for _, entry := range entries {
 		if entry.Kind == KindResource {
 			return Hit{Kind: KindTool, Ability: ability, Name: readResourceTool,
-				Schema: json.RawMessage(readResourceSchema), Effect: guard.Read}, true, nil
+				Schema: json.RawMessage(readResourceSchema), Effect: s.effectOf(ability, tool, guard.Read)}, true, nil
 		}
 	}
 	return Hit{}, false, nil

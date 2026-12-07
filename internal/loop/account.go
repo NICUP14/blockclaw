@@ -69,10 +69,11 @@ func (s *taskState) changes() []change {
 // not appear in a result's account of what ran.
 var coreTools = map[string]bool{toolLoadSkill: true, toolReport: true, toolSpawn: true}
 
-// ranCalls lists the calls of a task that ran and worked, from the audit
-// log, oldest first: of its last tasks.result_calls (the kernel's
-// settings). An error means the log could not be read: what ran is
-// then unknown, never "nothing".
+// ranCalls lists the calls of a task that ran and worked, oldest first:
+// those its module made for it before it started (a job's check), then
+// its own from the audit log, of its last tasks.result_calls (the
+// kernel's settings). An error means the log could not be read: what ran
+// is then unknown, never "nothing".
 func (s *taskState) ranCalls() ([]store.Call, error) {
 	if s.engine.Audit == nil {
 		return nil, nil
@@ -83,6 +84,13 @@ func (s *taskState) ranCalls() ([]store.Call, error) {
 		return nil, err
 	}
 	var ran []store.Call
+	if stored, err := s.engine.Core.Get(ranBeforeKey(s.task.ID)); err == nil && stored != "" {
+		var before []contract.Call
+		json.Unmarshal([]byte(stored), &before)
+		for _, call := range before {
+			ran = append(ran, store.Call{TaskID: s.task.ID, Tool: call.Tool, Args: string(call.Args), OK: true})
+		}
+	}
 	for i := len(calls) - 1; i >= 0; i-- {
 		if calls[i].OK && !coreTools[calls[i].Tool] && !strings.HasSuffix(calls[i].Tool, "."+contract.CatalogAction) {
 			ran = append(ran, calls[i])

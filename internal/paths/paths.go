@@ -138,6 +138,10 @@ func (l Layout) StateSkills() string { return filepath.Join(l.State, "skills") }
 // blocks/install, blocks/uninstall and doctor, run as root, read them.
 func (l Layout) BlockReceipts() string { return filepath.Join(l.State, "blocks") }
 
+// BootstrapReceipt is bootstrap's receipt of Claw's own files in Etc:
+// root's, like the blocks' receipts, in a folder of its own.
+func (l Layout) BootstrapReceipt() string { return filepath.Join(l.State, "bootstrap", "installed") }
+
 // SecretRequests holds the owner's pending secret setup requests, one
 // file per secret (secrets.FileRequest). The folder is the kernel's, but
 // whoever files a request owns its file, which says who asked: root (a

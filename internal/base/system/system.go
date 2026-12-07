@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"blockclaw/internal/base/internal/toolcall"
 	"blockclaw/internal/contract"
 	"blockclaw/internal/guard"
 	"blockclaw/internal/paths"
@@ -81,35 +82,31 @@ const windowProperties = `"since_hours":{"type":"number","minimum":0,"descriptio
 
 // Tools implements contract.Builtin.
 func (s *System) Tools() []contract.Tool {
-	object := func(properties string, required ...string) json.RawMessage {
-		names, _ := json.Marshal(required)
-		return json.RawMessage(`{"type":"object","properties":{` + properties + `},"required":` + string(names) + `,"additionalProperties":false}`)
-	}
 	return []contract.Tool{
-		{Name: "tasks", Effect: guard.Read, Schema: object(windowProperties),
+		{Name: "tasks", Effect: guard.Read, Schema: toolcall.Object(windowProperties),
 			Description: "List recent tasks with their chat, status, steps, cost and a one-line outcome."},
 		{Name: "task", Effect: guard.Read,
 			Description: "Read one task: the owner's request, its result, its conversation (what it wrote, each call with its arguments, each result) and where its work folder is now. " +
 				"A long task is read in parts, like a long file: offset and limit count lines.",
-			Schema: object(`"task":{"type":"integer","description":"The task's number, such as 41"},`+
+			Schema: toolcall.Object(`"task":{"type":"integer","description":"The task's number, such as 41"},`+
 				`"offset":{"type":"integer","minimum":1,"description":"The first line to return (1 is the first line)"},`+
 				`"limit":{"type":"integer","minimum":1,"description":"How many lines to return"}`, "task")},
 		{Name: "audit", Effect: guard.Read,
 			Description: "Read the audit log: every tool call with its verdict. Filter by task, by verdict (for example the classifier's blocks) or by tool.",
-			Schema: object(windowProperties +
+			Schema: toolcall.Object(windowProperties +
 				`,"task":{"type":"integer","description":"Only calls of this task"}` +
 				`,"verdict":{"type":"string","enum":["allow","block"],"description":"Only calls with this verdict"}` +
 				`,"tool":{"type":"string","description":"A tool name, or a prefix ending in * such as reminders.*"}`)},
-		{Name: "spend", Effect: guard.Read, Schema: object(""),
+		{Name: "spend", Effect: guard.Read, Schema: toolcall.Object(""),
 			Description: "Show this month's spend against the budget, by chat, role and ability."},
-		{Name: "abilities", Effect: guard.Read, Schema: object(""),
+		{Name: "abilities", Effect: guard.Read, Schema: toolcall.Object(""),
 			Description: "List installed abilities with their status, and any box that is degraded or being built."},
-		{Name: "health", Effect: guard.Read, Schema: object(""),
+		{Name: "health", Effect: guard.Read, Schema: toolcall.Object(""),
 			Description: "Run the same health check as `claw doctor`: AppArmor, Incus, instances, the shared folder, secrets and chat channels. " +
 				"It runs without root, so the checks only root can make (how secrets are sealed, the services, Incus) say skip: that is not a problem; the owner runs `sudo claw doctor` for them."},
 		{Name: "request_secret", Effect: guard.Local,
 			Description: "Ask the owner for a secret that is missing: it files a request, and the owner types the value on the host with `sudo claw secret setup`.",
-			Schema: object(`"name":{"type":"string","description":"The secret's name: lower-case letters, digits and underscores"},`+
+			Schema: toolcall.Object(`"name":{"type":"string","description":"The secret's name: lower-case letters, digits and underscores"},`+
 				`"why":{"type":"string","description":"What it is needed for, in one sentence"},`+
 				`"target":{"type":"string","description":"Where it may be filled in, such as tool:reminders.add, or tool:<ability.tool> at:<place> for a tool acting at one place, such as at:example.com"},`+
 				`"login":{"type":"boolean","description":"true for a user name and a password, used as ${secret:name.user} and ${secret:name.password}"},`+
@@ -117,7 +114,7 @@ func (s *System) Tools() []contract.Tool {
 		{Name: "open_chat", Effect: guard.Local,
 			Description: "Open a named chat, or find it if it exists, and say where it is. " +
 				"Posts that name it go there: reminders.add with chat, report with chat.",
-			Schema: object(`"name":{"type":"string","description":"The chat's name, such as Reminders"}`, "name")},
+			Schema: toolcall.Object(`"name":{"type":"string","description":"The chat's name, such as Reminders"}`, "name")},
 	}
 }
 
@@ -129,7 +126,6 @@ type arguments struct {
 	Task       int64    `json:"task"`
 	Verdict    string   `json:"verdict"`
 	Tool       string   `json:"tool"`
-	Status     string   `json:"status"`
 	Name       string   `json:"name"`
 	Why        string   `json:"why"`
 	Target     string   `json:"target"`

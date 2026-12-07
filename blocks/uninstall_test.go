@@ -8,12 +8,50 @@ package blocks
 // or one without user namespaces skips these tests, as deploy_test.go's.
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
+
+// The claw the scripts call back for every step of a receipt, built once
+// from this tree for the rehearsals that need it.
+var (
+	clawOnce  sync.Once
+	clawBuilt string
+	clawErr   error
+	clawDir   string
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if clawDir != "" {
+		os.RemoveAll(clawDir)
+	}
+	os.Exit(code)
+}
+
+func realClaw(t *testing.T) string {
+	t.Helper()
+	clawOnce.Do(func() {
+		if clawDir, clawErr = os.MkdirTemp("", "claw-receipt-"); clawErr != nil {
+			return
+		}
+		clawBuilt = filepath.Join(clawDir, "claw")
+		build := exec.Command("go", "build", "-o", clawBuilt, "../cmd/claw")
+		build.Env = append(os.Environ(), "CGO_ENABLED=0")
+		if output, err := build.CombinedOutput(); err != nil {
+			clawErr = fmt.Errorf("building claw: %v\n%s", err, output)
+		}
+	})
+	if clawErr != nil {
+		t.Fatal(clawErr)
+	}
+	return clawBuilt
+}
 
 // host is one rehearsal: a copy of the scripts, a block to install, and
 // the three folders the scripts see as /etc/claw, /var/lib/claw and
@@ -40,7 +78,7 @@ func newHost(t *testing.T) *host {
 	root := t.TempDir()
 	h := &host{t: t, repo: filepath.Join(root, "repo"), etc: filepath.Join(root, "etc"), state: filepath.Join(root, "state"),
 		home: filepath.Join(root, "home"), shims: filepath.Join(root, "shims")}
-	for _, script := range []string{"install", "uninstall", "receipt.sh"} {
+	for _, script := range []string{"install", "uninstall"} {
 		h.write(filepath.Join(h.repo, "blocks", script), string(read(t, script)))
 		os.Chmod(filepath.Join(h.repo, "blocks", script), 0o755)
 	}
@@ -51,8 +89,10 @@ func newHost(t *testing.T) *host {
 	h.write(filepath.Join(h.etc, "boxes", "protected", "box.yaml"), protected)
 	// What blocks/install asks of claw: the manifest, put in place, and
 	// a request for each secret its secrets.yaml asks for, filed as root.
+	// Every step of the receipt is the real claw's (claw receipt).
 	h.write(filepath.Join(h.shims, "claw"), `#!/bin/sh
 case "$1" in
+receipt) exec "$REAL_CLAW" "$@" ;;
 abilities)
 	name=$(sed -n 's/^name:[[:space:]]*//p' "$4")
 	mkdir -p /etc/claw/abilities && cp "$4" /etc/claw/abilities/"$name".yaml ;;
@@ -114,7 +154,8 @@ mount --bind "$STATE" /var/lib/claw
 mount --bind "$HOME_" /home/claw
 exec "$@"`
 	command := exec.Command("unshare", append([]string{"-rm", "bash", "-c", binds, "_", filepath.Join(h.repo, "blocks", script)}, args...)...)
-	command.Env = append(os.Environ(), "ETC="+h.etc, "STATE="+h.state, "HOME_="+h.home, "PATH="+h.shims+":"+os.Getenv("PATH"))
+	command.Env = append(os.Environ(), "ETC="+h.etc, "STATE="+h.state, "HOME_="+h.home, "PATH="+h.shims+":"+os.Getenv("PATH"),
+		"REAL_CLAW="+realClaw(h.t), "CLAW=")
 	command.Env = append(command.Env, "SUDO_USER=")
 	output, err := command.CombinedOutput()
 	return string(output), err == nil

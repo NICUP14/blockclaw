@@ -36,17 +36,11 @@ func Defaults() Settings {
 
 // limits returns the settings in force.
 func (s *System) limits() Settings {
-	if s.config == nil {
-		return Defaults()
-	}
 	return s.config.Get()
 }
 
 // SettingsHealth reports a settings file that is not used, for Claw
 // doctor.
 func (s *System) SettingsHealth() []string {
-	if s.config == nil {
-		return nil
-	}
 	return s.config.Health()
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"blockclaw/internal/base/internal/toolcall"
 	"blockclaw/internal/contract"
 	"blockclaw/internal/textutil"
 )
@@ -136,7 +137,7 @@ type runsArgs struct {
 func (j *Jobs) listRuns(raw json.RawMessage) (contract.Result, error) {
 	var args runsArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
-		return problem("invalid arguments: %v", err)
+		return toolcall.Result("", toolcall.Problemf("invalid arguments: %v", err))
 	}
 	runs, result := j.runsOf(args.Name)
 	if runs == nil {
@@ -171,7 +172,7 @@ func (j *Jobs) listRuns(raw json.RawMessage) (contract.Result, error) {
 func (j *Jobs) readRun(raw json.RawMessage) (contract.Result, error) {
 	var args runsArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
-		return problem("invalid arguments: %v", err)
+		return toolcall.Result("", toolcall.Problemf("invalid arguments: %v", err))
 	}
 	runs, result := j.runsOf(args.Name)
 	if runs == nil {
@@ -190,7 +191,7 @@ func (j *Jobs) readRun(raw json.RawMessage) (contract.Result, error) {
 		}
 		return contract.TextResult(text), nil
 	}
-	return problem("%s has no run #%d; its runs are #1 to #%d (jobs.runs lists them)", args.Name, args.Run, runs[len(runs)-1].Number)
+	return toolcall.Result("", toolcall.Problemf("%s has no run #%d; its runs are #1 to #%d (jobs.runs lists them)", args.Name, args.Run, runs[len(runs)-1].Number))
 }
 
 // runsOf reads a job's runs, or says why there are none to show.

@@ -6,11 +6,9 @@
 // actions that carry it out go through; anything outside it is asked
 // about again. A block after the retry goes on to the owner.
 //
-// No single yes approves several requests. A question about several
-// (a plan's separate requests, several blocked calls asked about
-// together, a needs_you question's) lists them numbered and offers one
-// reply per request besides All and None (askEach): only what the owner
-// picks, one number or several, is approved.
+// Each question goes through ownerAnswers (ask.go), which waits for the
+// answer, sorts it and records what it approved; no single yes approves
+// several requests.
 //
 // What the model reads in each case is a fact: what was blocked, what
 // the owner answered, what was not done. How to go on is said once, in
@@ -22,13 +20,9 @@ package loop
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
-	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"blockclaw/internal/chat"
@@ -85,7 +79,7 @@ func (a *agent) settleBlocked(ctx context.Context, results []contract.Result, re
 			// retry and no plan stand in for their answer.
 			ask = append(ask, i)
 		case a.planAnswer != nil:
-			results[i] = a.planAnswer.after(a, *block)
+			results[i] = a.planAnswer.after(*block)
 		case a.asked[block.Action] || a.isWaiting(block.Action):
 			ask = append(ask, i)
 		default:
@@ -167,12 +161,11 @@ type planAnswer struct {
 
 // after is what the model is told of a call of the step that was blocked
 // while the owner was answering about the plan.
-func (p *planAnswer) after(a *agent, block contract.Blocked) contract.Result {
+func (p *planAnswer) after(block contract.Blocked) contract.Result {
 	if p.approved {
 		return contract.ErrorResult(fmt.Sprintf("Blocked: %s was made before the owner approved your plan in this step. It was not done.", block.Action))
 	}
-	return contract.ErrorResult(fmt.Sprintf("Not asked again: the owner already answered about your plan in this step, and %s was not done. Their answer:\n%s",
-		block.Action, p.said.Text()))
+	return notAskedAgain(p.said)
 }
 
 // askPlan asks the owner about the agent's plan for the calls that were
@@ -185,10 +178,10 @@ func (p *planAnswer) after(a *agent, block contract.Blocked) contract.Result {
 // question about a block, and stays one of the owner's messages.
 //
 // A plan of several separate requests lists them numbered, and the owner
-// picks (askEach): All approves the plan as a yes does; the requests
-// picked by number are approved alone, each an approval of its own that
-// covers the same tools, and the blocked calls are then judged against
-// them like any call.
+// picks: All approves the plan as a yes does; the requests picked by
+// number are approved alone, each an approval of its own that covers the
+// same tools, and the blocked calls are then judged against them like
+// any call.
 func (a *agent) askPlan(ctx context.Context, text string, requests []string) contract.Result {
 	e := a.state.engine
 	if len(a.waiting) == 0 {
@@ -209,48 +202,39 @@ func (a *agent) askPlan(ctx context.Context, text string, requests []string) con
 		a.asked[block.Action] = true
 	}
 
-	reply, approved, verdict, err := a.putToOwner(ctx, e.planQuestion(plan, before, requests, blocks, reason), requests)
-	if err != nil {
-		return contract.ErrorResult(err.Error())
-	}
+	asked := e.planQuestion(plan, before, requests, blocks, reason)
 	if len(requests) > 1 {
 		plan += "\n" + numbered(requests)
 	}
-	var said contract.Result
-	switch {
-	case verdict == noAnswer:
-		said = contract.ErrorResult("The owner did not answer about your plan. Nothing blocked was done.")
-	case verdict == answerPassedOn:
-		said = contract.ErrorResult("The owner answered about your plan by passing something on, which is not an approval. Nothing blocked was done.")
-	case verdict == answeredNo:
-		said = contract.ErrorResult("The owner said no to your plan. Nothing blocked was done.")
-	case verdict == answeredYes && approved != nil:
-		summary, _, _ := strings.Cut(plan, "\n")
-		var picked []string
-		var approvals []guard.Approval
-		for _, i := range approved {
-			approvals = append(approvals, guard.Approval{Asked: fmt.Sprintf("Request %d of the plan \"%s\": %s", i+1, summary, requests[i]),
-				Reply: reply.words, Covers: guard.Cover{Tools: blockedTools(blocks)}})
-			picked = append(picked, fmt.Sprintf("%d. %s", i+1, requests[i]))
-		}
-		a.approve(reply, approvals)
-		a.plan = summary + "\n" + strings.Join(picked, "\n")
-		said = contract.TextResult("The owner approved only these requests of your plan: " + strings.Join(picked, "; ") + "\nNothing blocked has run yet.")
-	case verdict == answeredYes:
-		approvals := []guard.Approval{{Asked: "The plan: " + plan, Reply: reply.words, Covers: guard.Cover{Tools: blockedTools(blocks)}}}
-		for _, block := range blocks {
-			approvals = append(approvals, callApproval(block, reply))
-		}
-		a.approve(reply, approvals)
-		a.plan = plan
-		said = contract.TextResult("The owner approved your plan. Nothing blocked has run yet.")
-	case len(requests) > 1:
-		said = contract.TextResult("The owner answered without picking which requests of your plan they approve, so none is approved: " +
-			reply.text + "\nNothing blocked was done.")
-	default:
-		said = contract.TextResult("The owner answered instead of approving your plan: " + reply.text + "\nNothing blocked was done.")
+	tools := guard.Cover{Tools: blockedTools(blocks)}
+	q := question{asked: firstLine(asked), whole: []askItem{{name: "The plan: " + plan, covers: tools}}}
+	for _, block := range blocks {
+		q.whole = append(q.whole, callItem(block))
 	}
-	a.planAnswer = &planAnswer{approved: verdict == answeredYes, said: said}
+	if len(requests) > 1 {
+		for i, request := range requests {
+			q.items = append(q.items, askItem{text: request, name: fmt.Sprintf("Request %d: %s", i+1, request), covers: tools})
+		}
+	} else {
+		q.items = []askItem{{text: "your plan"}}
+	}
+	ans, err := a.putToOwner(ctx, asked, q)
+	if err != nil {
+		return contract.ErrorResult(err.Error())
+	}
+	switch {
+	case ans.verdict == answeredYes && ans.picked != nil:
+		summary, _, _ := strings.Cut(plan, "\n")
+		picked := make([]string, len(ans.picked))
+		for j, i := range ans.picked {
+			picked[j] = fmt.Sprintf("%d. %s", i+1, requests[i])
+		}
+		a.plan = summary + "\n" + strings.Join(picked, "\n")
+	case ans.verdict == answeredYes:
+		a.plan = plan
+	}
+	said := q.said(ans)
+	a.planAnswer = &planAnswer{approved: ans.verdict == answeredYes, said: said}
 	return said
 }
 
@@ -270,11 +254,11 @@ func (a *agent) askAbout(ctx context.Context, block contract.Blocked) (allowed b
 // on its own: a protected write, a message to the owner that carries a
 // secret, a call made again while it waited for the plan. allowed reports
 // that the owner allowed every one of them: a yes to a single action, or
-// All to several, which the owner picks one by one (askEach). Each
-// approval joins the owner's approvals, covering exactly the action
-// quoted, so each identical action may pass the classifier when the
-// agent makes it again, and any other is checked afresh. said holds what
-// the model is told, action by action.
+// All to several, which the owner picks one by one. Each approval joins
+// the owner's approvals, covering exactly the action quoted, so each
+// identical action may pass the classifier when the agent makes it
+// again, and any other is checked afresh. said holds what the model is
+// told, action by action.
 //
 // The same action is asked about once per run: blocked again, it is
 // refused at once. An answer other than yes stops the agent's plan, and
@@ -302,60 +286,30 @@ func (a *agent) askAboutAll(ctx context.Context, blocks []contract.Blocked, reas
 	// A call asked about here no longer waits for a plan.
 	a.waiting = slices.DeleteFunc(a.waiting, func(waiting contract.Blocked) bool { return a.asked[waiting.Action] })
 	asked := make([]contract.Blocked, len(asking))
+	var q question
 	for j, i := range asking {
 		asked[j] = blocks[i]
+		q.items = append(q.items, callItem(blocks[i]))
 	}
-	answer := func(result func(block contract.Blocked) contract.Result) {
-		for _, i := range asking {
-			said[i] = result(blocks[i])
-		}
-	}
-	var requests []string
-	if len(asked) > 1 {
-		for _, block := range asked {
-			requests = append(requests, block.Action)
-		}
-	}
+	text := e.question(asked, reason)
+	q.asked = firstLine(text)
 
-	reply, approved, verdict, err := a.putToOwner(ctx, e.question(asked, reason), requests)
-	switch {
-	case err != nil:
-		answer(func(contract.Blocked) contract.Result { return contract.ErrorResult(err.Error()) })
-		return false, said
-	case verdict == noAnswer:
-		answer(func(block contract.Blocked) contract.Result {
-			return contract.ErrorResult(fmt.Sprintf("The owner did not answer about %s. It was not done.", block.Action))
-		})
-		return false, said
-	case verdict == answerPassedOn:
-		answer(func(block contract.Blocked) contract.Result {
-			return contract.ErrorResult(fmt.Sprintf("The owner answered about %s by passing something on, which is not an approval. It was not done.", block.Action))
-		})
-	case verdict == answeredNo:
-		answer(func(block contract.Blocked) contract.Result {
-			return contract.ErrorResult(fmt.Sprintf("The owner said no to %s. It was not done.", block.Action))
-		})
-	case verdict == answeredYes:
-		var approvals []guard.Approval
-		for j, i := range asking {
-			if approved != nil && !slices.Contains(approved, j) {
-				said[i] = contract.ErrorResult(fmt.Sprintf("The owner allowed only other calls asked about with it, not %s. It was not done.", blocks[i].Action))
-				continue
-			}
-			approvals = append(approvals, callApproval(blocks[i], reply))
-			said[i] = contract.TextResult(fmt.Sprintf("The owner allowed %s. It has not run yet.", blocks[i].Action))
+	ans, err := a.putToOwner(ctx, text, q)
+	told := q.said(ans)
+	if err != nil {
+		told = contract.ErrorResult(err.Error())
+	}
+	for j, i := range asking {
+		said[i] = told
+		if ans.picked != nil && !slices.Contains(ans.picked, j) {
+			said[i] = contract.ErrorResult(told.Text()) // not picked: not done
 		}
-		a.approve(reply, approvals)
-		return approved == nil, said
-	case len(asked) > 1:
-		answer(func(block contract.Blocked) contract.Result {
-			return contract.TextResult(fmt.Sprintf("The owner answered without picking which of the calls asked about together they allow, so none is allowed: %s\n%s was not done.",
-				reply.text, block.Action))
-		})
-	default:
-		answer(func(block contract.Blocked) contract.Result {
-			return contract.TextResult(fmt.Sprintf("The owner answered instead of allowing %s: %s\nIt was not done.", block.Action, reply.text))
-		})
+	}
+	switch {
+	case err != nil, ans.verdict == noAnswer:
+		return false, said
+	case ans.verdict == answeredYes:
+		return ans.picked == nil, said
 	}
 	// Anything but a yes stands for the rest of the step: another block
 	// of the same tool gets the same answer rather than a new question.
@@ -368,121 +322,23 @@ func (a *agent) askAboutAll(ctx context.Context, blocks []contract.Blocked, reas
 	return false, said
 }
 
-// ownerVerdict sorts the owner's reply to a question about blocked
-// actions.
-type ownerVerdict int
+// callItem is a blocked call as the owner approves it: that call alone,
+// quoted the same.
+func callItem(block contract.Blocked) askItem {
+	return askItem{text: block.Action, name: "The call: " + block.Action, covers: guard.Cover{Call: block.Action}}
+}
 
-const (
-	noAnswer ownerVerdict = iota
-	answerPassedOn
-	answeredNo
-	answeredYes
-	answeredInWords
-)
+// firstLine is a question's first line: what its approvals name as the
+// question they were part of.
+func firstLine(text string) string {
+	line, _, _ := strings.Cut(text, "\n")
+	return line
+}
 
 // ApprovalsChat is the named chat where Claw asks the owner about what
 // the guard blocked: a plan, blocked calls, protected configuration. A
 // task's other questions go where they always go.
 const ApprovalsChat = "Approvals"
-
-// approvalReplies are offered under a question about one blocked action
-// or one plan.
-var approvalReplies = []string{"Yes", "No"}
-
-// questionPost is a question to the owner about blocked actions, as it is
-// posted in Approvals: about one request, with Yes and No; about several,
-// with one reply for each (pickReplies).
-func questionPost(question string, requests int) chat.Post {
-	replies := approvalReplies
-	if requests > 1 {
-		replies = pickReplies(requests)
-	}
-	return chat.Post{Kind: chat.KindNeedsYou, Text: question, Replies: replies}
-}
-
-// The replies offered under a question about several requests besides
-// one per request, numbered: the owner picks, and only what they pick is
-// approved.
-const (
-	replyEvery = "All"
-	replyNone  = "None"
-)
-
-// pickReplies are the replies offered under a question about n requests:
-// All, then each request's number, then None.
-func pickReplies(n int) []string {
-	replies := []string{replyEvery}
-	for i := 1; i <= n; i++ {
-		replies = append(replies, strconv.Itoa(i))
-	}
-	return append(replies, replyNone)
-}
-
-// numberedList numbers requests from 1.
-func numberedList(requests []string) []string {
-	lines := make([]string, len(requests))
-	for i, request := range requests {
-		lines[i] = fmt.Sprintf("%d. %s", i+1, request)
-	}
-	return lines
-}
-
-// numbered lists requests one per line, numbered from 1.
-func numbered(requests []string) string { return strings.Join(numberedList(requests), "\n") }
-
-// askBack asks again which requests the owner approves, after an answer
-// that picked none of the replies offered.
-const askBack = "Which of these do you approve? A yes alone approves none of them: reply with their numbers (such as 1 and 3), All or None."
-
-// askEach puts a question about several requests to the owner in the
-// named chat and waits, up to wait. One reply is offered per request,
-// numbered, besides All and None; only a picked reply approves, and the
-// owner may pick several numbers in one answer ("1 and 3"); every
-// number, each once, counts as All. approved
-// lists the requests picked, by index, and is nil when All was (verdict
-// answeredYes); None approves none (answeredNo). An answer that picks no
-// offered reply, a plain yes among them or a number not offered, approves
-// nothing: Claw asks back once which, with the same replies, and an
-// answer then that picks none is the owner's words (answeredInWords),
-// which the classifier judges like any. Matching is the chat layer's
-// (chat.Picked, chat.PickedSeveral).
-func (a *agent) askEach(ctx context.Context, name string, post chat.Post, requests []string, wait time.Duration) (reply inboxItem, approved []int, verdict ownerVerdict, err error) {
-	post.Replies = pickReplies(len(requests))
-	for round := 0; ; round++ {
-		reply, answered, err := a.waitForOwner(ctx, name, post, wait)
-		switch {
-		case err != nil:
-			return reply, nil, noAnswer, err
-		case !answered:
-			return reply, nil, noAnswer, nil
-		case reply.untrusted:
-			return reply, nil, answerPassedOn, nil
-		}
-		switch picked, ok := chat.Picked(post.Replies, reply.words); {
-		case ok && picked == 0:
-			return reply, nil, answeredYes, nil
-		case ok && picked == len(post.Replies)-1:
-			return reply, nil, answeredNo, nil
-		}
-		// The numbers picked are the requests', from 1: reply 0 is All.
-		if picked, ok := chat.PickedSeveral(post.Replies, reply.words); ok {
-			// Every number named, each once, is All: a plan is then
-			// approved whole, as when All is picked.
-			if len(picked) == len(requests) {
-				return reply, nil, answeredYes, nil
-			}
-			approved := make([]int, len(picked))
-			for i, number := range picked {
-				approved[i] = number - 1
-			}
-			return reply, approved, answeredYes, nil
-		}
-		if round > 0 {
-			return reply, nil, answeredInWords, nil
-		}
-		post.Text, post.Files = askBack+"\n\n"+numbered(requests), nil
-	}
-}
 
 // approvalRoom finds Approvals, opening it the first time, and returns
 // how much more text one message there takes with a post, heading
@@ -513,30 +369,28 @@ func (e *Engine) fitPlan(room func(chat.Post) int, plan, before string, requests
 	return plan
 }
 
-// putToOwner posts a question about blocked actions in Approvals, says in
-// the task's status where it waits, waits for the reply as for any
-// question, and sorts it. A question about several requests is put with
-// one reply per request (askEach); approved is then the ones picked, and
-// nil when the yes covers all that was asked.
-func (a *agent) putToOwner(ctx context.Context, question string, requests []string) (inboxItem, []int, ownerVerdict, error) {
+// approvalReplies are offered under a question about one blocked action
+// or one plan.
+var approvalReplies = []string{"Yes", "No"}
+
+// questionPost is a question to the owner about blocked actions, as it is
+// posted in Approvals: about one request, with Yes and No; about several,
+// with one reply for each (pickReplies).
+func questionPost(text string, requests int) chat.Post {
+	replies := approvalReplies
+	if requests > 1 {
+		replies = pickReplies(requests)
+	}
+	return chat.Post{Kind: chat.KindNeedsYou, Text: text, Replies: replies}
+}
+
+// putToOwner asks the owner about blocked actions in Approvals, after
+// saying in the task's status where it waits, and waits as long as for a
+// question without a default.
+func (a *agent) putToOwner(ctx context.Context, text string, q question) (answer, error) {
 	a.showAwaitingApproval(ctx)
-	if len(requests) > 1 {
-		return a.askEach(ctx, ApprovalsChat, questionPost(question, len(requests)), requests, approvalWait)
-	}
-	reply, answered, err := a.waitForOwner(ctx, ApprovalsChat, questionPost(question, 1), approvalWait)
-	switch {
-	case err != nil:
-		return reply, nil, noAnswer, err
-	case !answered:
-		return reply, nil, noAnswer, nil
-	case reply.untrusted:
-		return reply, nil, answerPassedOn, nil
-	case declines(reply.words):
-		return reply, nil, answeredNo, nil
-	case approves(reply.words):
-		return reply, nil, answeredYes, nil
-	}
-	return reply, nil, answeredInWords, nil
+	q.chat, q.post, q.wait = ApprovalsChat, questionPost(text, len(q.items)), approvalWait
+	return a.ownerAnswers(ctx, q)
 }
 
 // showAwaitingApproval tells the owner, in the task's status message,
@@ -561,8 +415,7 @@ func (a *agent) answeredInStep(block contract.Blocked) (contract.Result, bool) {
 	if !answered {
 		return contract.Result{}, false
 	}
-	return contract.ErrorResult(fmt.Sprintf("Not asked again: the owner already answered about %s in this step, and this call was not done. Their answer:\n%s",
-		toolOf(block), said.Text())), true
+	return notAskedAgain(said), true
 }
 
 // quotedTool is the tool of a call quoted by guard.Guard.Quote: its
@@ -678,46 +531,6 @@ func (e *Engine) agentsReason(reason string) string {
 // reasonChars bounds the agent's own words quoted in a question.
 const reasonChars = 300
 
-// approve records what the owner approved with one reply, for this run
-// and any later one: each approval joins their words in place of the
-// reply as one of their messages (waitForOwner added it), so the reply
-// backs only what it approved.
-func (a *agent) approve(reply inboxItem, approvals []guard.Approval) {
-	e := a.state.engine
-	for i := len(a.origin.Intent) - 1; i >= 0 && reply.intent != ""; i-- {
-		if a.origin.Intent[i] != reply.intent {
-			continue
-		}
-		// New slices: a worker may hold the old ones.
-		a.origin.Intent = slices.Concat(a.origin.Intent[:i], a.origin.Intent[i+1:])
-		if i < len(a.origin.Answers) {
-			a.origin.Answers = slices.Concat(a.origin.Answers[:i], a.origin.Answers[i+1:])
-		}
-		break
-	}
-	a.origin.Approvals = append(a.origin.Approvals, approvals...)
-	lines := make([]store.IntentLine, len(approvals))
-	now := e.Now() // one reply: its approvals share its time
-	for i, approval := range approvals {
-		covers, err := json.Marshal(approval.Covers)
-		if err != nil {
-			e.Logger.Error("could not record the owner's approval", "task", a.state.task.ID, "error", err)
-			return
-		}
-		lines[i] = store.IntentLine{Text: approval.Reply, Kind: store.IntentApproval, At: now, Answers: approval.Asked,
-			Covers: string(covers)}
-	}
-	if err := e.Core.Approve(a.state.task.ID, reply.intent, lines); err != nil {
-		e.Logger.Error("could not record the owner's approval", "task", a.state.task.ID, "error", err)
-	}
-}
-
-// callApproval is the owner's approval of one blocked call: it covers
-// that call alone, quoted the same.
-func callApproval(block contract.Blocked, reply inboxItem) guard.Approval {
-	return guard.Approval{Asked: "The call: " + block.Action, Reply: reply.words, Covers: guard.Cover{Call: block.Action}}
-}
-
 // blockedTools are the tools of the blocked calls a plan was asked about:
 // what its approval covers.
 func blockedTools(blocks []contract.Blocked) []string {
@@ -733,31 +546,3 @@ func blockedTools(blocks []contract.Blocked) []string {
 // approvalWait is how long a task waits for the owner's answer about a
 // blocked action: as long as for a question without a default.
 var approvalWait = maxAnswerWait
-
-// Replies that say yes or no on their own to a question about one
-// request. Anything else is the owner telling the task what to do
-// instead. A question about several is answered by picking (askEach),
-// never by these.
-var (
-	yesWords = []string{"yes", "y", "yep", "yeah", "ok", "okay", "sure", "allow", "allowed", "approve", "approved", "go ahead", "do it"}
-	noWords  = []string{"no", "n", "nope", "don't", "dont", "do not", "stop", "cancel"}
-)
-
-func approves(reply string) bool { return firstWords(reply, yesWords) }
-func declines(reply string) bool { return firstWords(reply, noWords) }
-
-// firstWords reports whether the reply starts with one of the phrases, as
-// whole words: "yes", "Yes, go on", "ok!" but not "yesterday".
-func firstWords(reply string, phrases []string) bool {
-	reply = strings.ToLower(strings.TrimSpace(reply))
-	for _, phrase := range phrases {
-		rest, found := strings.CutPrefix(reply, phrase)
-		if !found {
-			continue
-		}
-		if r := []rune(rest); len(r) == 0 || !unicode.IsLetter(r[0]) && !unicode.IsDigit(r[0]) && r[0] != '\'' {
-			return true
-		}
-	}
-	return false
-}

@@ -108,22 +108,16 @@ type Library struct {
 	now       func() time.Time
 	// mu makes every operation see files and record in step.
 	mu sync.Mutex
-	// config is the settings file; nil means the defaults.
+	// config is the settings file.
 	config *settings.File[Settings]
 }
 
-// Open opens the library kept in dir, with its record (library.db) and its
-// undo folder in private, the module's own folder. home is the root of the
-// agent's workspace, where the files the agent adds come from. Folders and
-// record are created when missing, and the record is brought up to date
-// with the files.
-//
-// The old index (index.db), which library.db replaces, is deleted.
-func Open(home, dir, private string) (*Library, error) {
-	return openWith(home, dir, private, nil)
-}
-
-// openWith is Open with the settings file, read before the first sync.
+// openWith opens the library kept in dir, with its record (library.db) and
+// its undo folder in private, the module's own folder, and its settings
+// file, read before the first sync. home is the root of the agent's
+// workspace, where the files the agent adds come from. Folders and record
+// are created when missing, and the record is brought up to date with the
+// files.
 func openWith(home, dir, private string, config *settings.File[Settings]) (*Library, error) {
 	if err := os.MkdirAll(private, privatePerm); err != nil {
 		return nil, err
@@ -133,9 +127,6 @@ func openWith(home, dir, private string, config *settings.File[Settings]) (*Libr
 		return nil, err
 	}
 	l := &Library{workspace: home, dir: dir, undo: filepath.Join(private, ".undo"), db: db, now: time.Now, config: config}
-	for _, suffix := range []string{"", "-wal", "-shm"} {
-		os.Remove(filepath.Join(private, "index.db"+suffix))
-	}
 	if err := l.sync(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("indexing %s: %w", dir, err)

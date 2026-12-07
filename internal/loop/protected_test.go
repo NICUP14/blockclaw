@@ -49,7 +49,7 @@ func TestAProtectedWriteAsksTheOwnerAndAYesWritesExactlyIt(t *testing.T) {
 	if writes := f.abilities.protectedWrites(); len(writes) != 1 || writes[0] != `protected .imap-mcp/accounts.json: [{"host":"imap.example.com"}]` {
 		t.Errorf("writes = %q, want exactly the approved content", writes)
 	}
-	if !strings.Contains(told, "The owner allowed it. Wrote") {
+	if !strings.Contains(told, "The owner approved it. Wrote") {
 		t.Errorf("the model was told %q", told)
 	}
 	if len(f.judge.asked) != 0 {

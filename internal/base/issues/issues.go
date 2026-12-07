@@ -47,11 +47,6 @@ var Kinds = []string{
 	"skill-gap", "false-block", "cost-spike", "user-flagged",
 }
 
-// retiredKinds are kinds earlier versions stored, read as the kind that
-// covers them now. A site that refused access is a tool that failed;
-// missing-capability is the old name of missing-ability.
-var retiredKinds = map[string]string{"site-blocked": "tool-failure", "missing-capability": "missing-ability"}
-
 // ErrNotFound is returned when no issue has the given id.
 var ErrNotFound = errors.New("issue not found")
 
@@ -142,7 +137,7 @@ type Log struct {
 	db     *sql.DB
 	redact func(string) string
 	// host is set when the kernel opens the log as a module, and config
-	// with it; without, the defaults apply.
+	// with it.
 	host   contract.Host
 	config *settings.File[Settings]
 	// mu serialises Record: finding the known issue and updating it must
@@ -359,9 +354,6 @@ func scanIssue(row scanner) (Issue, error) {
 	}
 	if len(issue.TaskIDs) == 0 {
 		issue.TaskIDs = nil // the same as in an issue Record has just opened
-	}
-	if kind, retired := retiredKinds[issue.Kind]; retired {
-		issue.Kind = kind
 	}
 	issue.FirstSeen, issue.LastSeen = time.Unix(firstSeen, 0).UTC(), time.Unix(lastSeen, 0).UTC()
 	return issue, nil

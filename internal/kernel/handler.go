@@ -151,7 +151,7 @@ func (k *Kernel) handleCommented(ctx context.Context, incoming chat.Incoming) {
 // one they mean.
 func (k *Kernel) taskToContinue(incoming chat.Incoming) (taskID int64, ok bool, waiting []int64) {
 	if incoming.ReplyTo != "" {
-		taskID, _, err := k.core.TaskForRef(incoming.Channel, string(incoming.ReplyTo))
+		taskID, err := k.core.TaskForRef(incoming.Channel, string(incoming.ReplyTo))
 		if err != nil {
 			return 0, false, nil
 		}
@@ -212,7 +212,7 @@ func (k *Kernel) whichApproval(waiting []int64) string {
 // handleFeedback hands the owner's feedback that a task's message was
 // unwanted to the modules that hear it.
 func (k *Kernel) handleFeedback(ctx context.Context, incoming chat.Incoming) {
-	taskID, _, err := k.core.TaskForRef(incoming.Channel, string(incoming.Ref))
+	taskID, err := k.core.TaskForRef(incoming.Channel, string(incoming.Ref))
 	if err != nil {
 		return
 	}

@@ -53,13 +53,9 @@ func (c *Core) Spend(from, to time.Time) (float64, error) {
 
 // SpendRow is one line of a budget breakdown.
 type SpendRow struct {
-	Key        string
-	USD        float64
-	Input      int64
-	Output     int64
-	CacheRead  int64
-	CacheWrite int64
-	Calls      int64
+	Key   string
+	USD   float64
+	Calls int64
 }
 
 // Dimensions a budget breakdown can be grouped by.
@@ -88,14 +84,14 @@ func (c *Core) SpendBy(dimension string, from, to time.Time) ([]SpendRow, error)
 	default:
 		return nil, fmt.Errorf("unknown spend dimension %q", dimension)
 	}
-	rows, err := c.db.Query(`SELECT `+key+`, SUM(usd), SUM(input), SUM(output), SUM(cache_read), SUM(cache_write), COUNT(*)
+	rows, err := c.db.Query(`SELECT `+key+`, SUM(usd), COUNT(*)
 		FROM usage `+join+` WHERE ts >= ? AND ts < ? GROUP BY 1 ORDER BY 2 DESC, 1`, toUnix(from), toUnix(to))
 	if err != nil {
 		return nil, err
 	}
 	return collect(rows, func(row interface{ Scan(...any) error }) (SpendRow, error) {
 		var r SpendRow
-		err := row.Scan(&r.Key, &r.USD, &r.Input, &r.Output, &r.CacheRead, &r.CacheWrite, &r.Calls)
+		err := row.Scan(&r.Key, &r.USD, &r.Calls)
 		return r, err
 	})
 }

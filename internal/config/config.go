@@ -10,9 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -35,11 +35,6 @@ type Config struct {
 	Notify     Notify              `yaml:"notify"`
 	Features   map[string]bool     `yaml:"features"`
 	Assist     Assist              `yaml:"assist"`
-
-	// Retired names the keys the file still has that Claw no longer
-	// reads, each with its line and where its setting went, for Claw
-	// doctor. They do not stop the file from loading.
-	Retired []string `yaml:"-"`
 }
 
 // Provider is one model provider. Key names a secret, never the key itself.
@@ -213,11 +208,7 @@ func Parse(data []byte) (Config, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
-		var rest error
-		cfg.Retired, rest = retiredKeys(err, where)
-		if rest != nil {
-			return Config{}, cleanYAMLError(rest)
-		}
+		return Config{}, cleanYAMLError(err)
 	}
 
 	// A provider written in the file replaces the default entry as a whole,
@@ -235,47 +226,6 @@ func Parse(data []byte) (Config, error) {
 		return Config{}, errors.New(strings.Join(problems, "; "))
 	}
 	return cfg, nil
-}
-
-// retired are the keys Claw no longer reads, by path, with where their
-// setting went. A file written before they moved still loads, so the
-// service keeps running; claw doctor names each one left.
-var retired = []struct {
-	path  []string
-	moved string
-}{
-	{[]string{"notify", "job_report"}, "the jobs module's settings, /etc/claw/jobs/config.yaml (notify.job_report)"},
-	{[]string{"notify", "digest"}, "the jobs module's settings, /etc/claw/jobs/config.yaml (notify.digest)"},
-}
-
-// retiredKeys takes the unknown-key errors of the retired keys out of a
-// decoding error, and says where each went. rest is what remains of the
-// error, nil when nothing does. The decoder reads every other key all the
-// same: an unknown key is reported, not fatal, until the end.
-func retiredKeys(err error, where locator) (moved []string, rest error) {
-	var typeErr *yaml.TypeError
-	if !errors.As(err, &typeErr) {
-		return nil, err
-	}
-	var left []string
-	for _, message := range typeErr.Errors {
-		known := false
-		for _, key := range retired {
-			at := where.describe(key.path)
-			if at != "" && where.has(key.path) && strings.HasPrefix(message, at+"field "+key.path[len(key.path)-1]+" not found") {
-				known = true
-				moved = append(moved, fmt.Sprintf("%s%s is no longer read here: it moved to %s. Move the line there, then delete it here",
-					at, strings.Join(key.path, "."), key.moved))
-			}
-		}
-		if !known {
-			left = append(left, message)
-		}
-	}
-	if len(left) > 0 {
-		return moved, &yaml.TypeError{Errors: left}
-	}
-	return moved, nil
 }
 
 // cleanYAMLError strips the "yaml: " prefixes the library adds, leaving
@@ -309,7 +259,7 @@ func (c Config) Enabled(feature string) bool {
 // UnknownFeatures returns the names under features that are not in known.
 func (c Config) UnknownFeatures(known []string) []string {
 	var unknown []string
-	for _, name := range sortedKeys(c.Features) {
+	for _, name := range slices.Sorted(maps.Keys(c.Features)) {
 		if !slices.Contains(known, name) {
 			unknown = append(unknown, name)
 		}
@@ -336,16 +286,7 @@ func (c Config) SecretNames() []string {
 		seen[ch.Token] = true
 	}
 	delete(seen, "")
-	return sortedKeys(seen)
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for key := range m {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
+	return slices.Sorted(maps.Keys(seen))
 }
 
 // locator finds the line of a key in the parsed YAML document.
@@ -370,22 +311,6 @@ func (l locator) describe(path []string) string {
 		return ""
 	}
 	return fmt.Sprintf("line %d: ", line)
-}
-
-// has reports whether every part of path is in the file.
-func (l locator) has(path []string) bool {
-	node := l.root
-	if node != nil && node.Kind == yaml.DocumentNode && len(node.Content) > 0 {
-		node = node.Content[0]
-	}
-	for _, key := range path {
-		child := mappingValue(node, key)
-		if child == nil {
-			return false
-		}
-		node = child.value
-	}
-	return true
 }
 
 type keyValue struct{ key, value *yaml.Node }

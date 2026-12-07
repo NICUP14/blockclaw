@@ -15,8 +15,6 @@ import (
 )
 
 // statusRefKey is where the hub keeps the ref of a task's status message.
-// TODO(store): Task.StatusRef is the place for it once the store can set
-// that one column without overwriting the loop's copy of the task.
 func statusRefKey(taskID int64) string { return fmt.Sprintf("status-ref:%d", taskID) }
 
 // statusLine is the one status message of a task.

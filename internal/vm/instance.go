@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -188,7 +189,7 @@ func (i instance) mountsWorkspaceOf(workspace string) bool {
 // network returns the Incus network of the instance's interface, or "" when
 // it has none.
 func (i instance) network() string {
-	for _, name := range sortedKeys(i.ExpandedDevices) {
+	for _, name := range slices.Sorted(maps.Keys(i.ExpandedDevices)) {
 		if device := i.ExpandedDevices[name]; device["type"] == incusNIC {
 			return device["network"]
 		}
@@ -209,7 +210,7 @@ func (i instance) ipv4() string {
 	}
 	ours := i.hardwareAddresses()
 	fallback := ""
-	for _, name := range sortedKeys(i.State.Network) {
+	for _, name := range slices.Sorted(maps.Keys(i.State.Network)) {
 		nic := i.State.Network[name]
 		address := nic.globalIPv4()
 		if address == "" {
@@ -244,15 +245,6 @@ func (n networkInterface) globalIPv4() string {
 		}
 	}
 	return ""
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for key := range m {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // listInstances asks Incus for the instances whose names match filter, a

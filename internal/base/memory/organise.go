@@ -28,6 +28,7 @@ import (
 	"sort"
 	"strings"
 
+	"blockclaw/internal/base/internal/toolcall"
 	"blockclaw/internal/provider"
 	"blockclaw/internal/textutil"
 )
@@ -564,9 +565,6 @@ func topicName(name string) string {
 	if slug == fallbackSlug && !strings.EqualFold(name, fallbackSlug) {
 		return ""
 	}
-	if slug == legacyGlobal {
-		return UnsortedTopic
-	}
 	return slug
 }
 
@@ -673,18 +671,18 @@ func contentHash(content string) string {
 func (o organised) summary() string {
 	var parts []string
 	if o.moved > 0 {
-		parts = append(parts, "filed "+plural(o.moved, "entry"))
+		parts = append(parts, "filed "+toolcall.Plural(o.moved, "entry"))
 	}
 	if o.merged > 0 {
 		parts = append(parts, fmt.Sprintf("merged %d into %d", o.merged, o.mergedInto))
 	}
 	if o.dropped > 0 {
-		parts = append(parts, "archived "+plural(o.dropped, "stale entry"))
+		parts = append(parts, "archived "+toolcall.Plural(o.dropped, "stale entry"))
 	}
 	text := "Nothing needed changing."
 	topics := slices.DeleteFunc(slices.Clone(o.written), isArchive)
 	if len(topics) > 0 {
-		text = fmt.Sprintf("Organised %s (%s): %s.", plural(len(topics), "topic"), strings.Join(topics, ", "),
+		text = fmt.Sprintf("Organised %s (%s): %s.", toolcall.Plural(len(topics), "topic"), strings.Join(topics, ", "),
 			textutil.Or(strings.Join(parts, ", "), "renamed or reordered"))
 	}
 	if len(o.refused) > 0 {

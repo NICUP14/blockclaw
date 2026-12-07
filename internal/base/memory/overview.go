@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"blockclaw/internal/base/internal/toolcall"
 	"fmt"
 	"strings"
 	"time"
@@ -40,9 +41,9 @@ func (m *Memory) overview(now time.Time) string {
 	if total+archived == 0 {
 		return "Nothing is remembered yet."
 	}
-	fmt.Fprintf(&text, "**Memory**\n%s in %s\n", plural(total, "entry"), plural(len(topics), "topic"))
+	fmt.Fprintf(&text, "**Memory**\n%s in %s\n", toolcall.Plural(total, "entry"), toolcall.Plural(len(topics), "topic"))
 	if archived > 0 {
-		fmt.Fprintf(&text, "%s archived as stale by the tidy, kept but no longer shown to tasks; say so if one is still needed.\n", plural(archived, "entry"))
+		fmt.Fprintf(&text, "%s archived as stale by the tidy, kept but no longer shown to tasks; say so if one is still needed.\n", toolcall.Plural(archived, "entry"))
 	}
 
 	for _, t := range topics {

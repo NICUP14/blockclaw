@@ -97,8 +97,5 @@ func Defaults() Settings {
 
 // limits returns the settings in force.
 func (j *Jobs) limits() Settings {
-	if j.config == nil {
-		return Defaults()
-	}
 	return j.config.Get()
 }

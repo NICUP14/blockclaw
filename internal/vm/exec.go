@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -75,7 +77,7 @@ func (m *Manager) execArgs(box string, opts ExecOptions, command []string) ([]st
 		args = append(args, "--cwd", dir)
 	}
 	// Sorted, so that the same options always give the same command.
-	for _, key := range sortedKeys(opts.Env) {
+	for _, key := range slices.Sorted(maps.Keys(opts.Env)) {
 		if !validEnvName.MatchString(key) {
 			return nil, fmt.Errorf("invalid environment variable name %q", key)
 		}

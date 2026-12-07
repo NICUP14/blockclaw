@@ -5,8 +5,8 @@ package memory
 // a time, so a task, a message or the kernel never waits for the model.
 //
 //   - A task ended (contract.TaskListener): the topics it saved into are
-//     organised. Memory knows which, because its own tools did the writes
-//     and noted the task with each. The same question learns from what the
+//     organised. Memory knows which, because remember, its one writer,
+//     noted the task with each write. The same question learns from what the
 //     owner wrote in the task, when they wrote again after their request
 //     (owner.go). A task that saved nothing and taught nothing costs nothing.
 //   - Claw is idle (contract.IdleListener): whatever still waits to be
@@ -23,6 +23,7 @@ package memory
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -251,7 +252,7 @@ func (m *Memory) organiseWaiting(ctx context.Context, task int64, all bool, owne
 			m.noteUnfiled(0, done.partial...)
 		}
 		logger.Info("memory organised", "summary", done.summary())
-		m.saveLearned(ctx, done.learned, owner.words())
+		m.saveLearned(done.learned, owner.words())
 	}
 	return err
 }
@@ -316,11 +317,7 @@ func (m *Memory) saveUnfiled() {
 	if m.host == nil {
 		return
 	}
-	names := make([]string, 0, len(m.unfiled))
-	for name := range m.unfiled {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(m.unfiled))
 	var lines []string
 	for _, name := range names {
 		lines = append(lines, name+" "+strconv.FormatInt(m.unfiled[name].task, 10))

@@ -146,9 +146,6 @@ func (k *Kernel) buildSettings(Options) error {
 	if k.config, err = config.Load(k.layout.ConfigFile()); err != nil {
 		return err
 	}
-	for _, line := range k.config.Retired {
-		k.logger.Warn("config.yaml has a key that moved", "where", line)
-	}
 	if err := k.checkFeatures(); err != nil {
 		return err
 	}

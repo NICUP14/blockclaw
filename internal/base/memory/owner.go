@@ -23,9 +23,6 @@ package memory
 // writes the policy or the configuration.
 
 import (
-	"bufio"
-	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,8 +30,8 @@ import (
 	"strings"
 	"time"
 
+	"blockclaw/internal/base/internal/toolcall"
 	"blockclaw/internal/contract"
-	"blockclaw/internal/guard"
 	"blockclaw/internal/textutil"
 )
 
@@ -58,10 +55,6 @@ const (
 )
 
 var preferenceSections = []string{sectionWriting, sectionCorrections, sectionAttention, sectionChoices}
-
-// learnedKey marks a context in which memory saves what it read off the
-// owner's behaviour: stamped sourceLearned.
-type learnedKey struct{}
 
 // ownerSection is "The owner", or "" without rules and data.
 func (m *Memory) ownerSection() string {
@@ -128,7 +121,7 @@ func flatBody(t *topic, maxChars int) string {
 		}
 	}
 	if cut > 0 {
-		lines = append(lines, fmt.Sprintf("- (%s more)", plural(cut, "entry")))
+		lines = append(lines, fmt.Sprintf("- (%s more)", toolcall.Plural(cut, "entry")))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -164,7 +157,7 @@ func preferencesBody(t *topic, maxChars int) string {
 		}
 	}
 	if cut > 0 {
-		out = append(out, fmt.Sprintf("(%s more)", plural(cut, "preference")))
+		out = append(out, fmt.Sprintf("(%s more)", toolcall.Plural(cut, "preference")))
 	}
 	return strings.Join(out, "\n\n")
 }
@@ -299,71 +292,36 @@ func activityKey(task int64, message contract.OwnerMessage) string {
 }
 
 func (m *Memory) readActivity() []seen {
-	file, err := os.Open(filepath.Join(m.host.Dir(), activityFile))
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-	var log []seen
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(nil, 1<<20)
-	for scanner.Scan() {
-		var s seen
-		if json.Unmarshal(scanner.Bytes(), &s) == nil {
-			log = append(log, s)
-		}
-	}
-	return log
+	return readLines[seen](filepath.Join(m.host.Dir(), activityFile))
 }
 
 func (m *Memory) writeActivity(log []seen) {
-	log = log[max(0, len(log)-m.limits().Owner.MessagesKept):]
-	var out strings.Builder
-	for _, s := range log {
-		line, _ := json.Marshal(s)
-		out.Write(append(line, '\n'))
-	}
-	path := filepath.Join(m.host.Dir(), activityFile)
-	err := os.WriteFile(path+".tmp", []byte(out.String()), 0o600)
-	if err == nil {
-		err = os.Rename(path+".tmp", path)
-	}
-	if err != nil {
+	if err := keepLines(filepath.Join(m.host.Dir(), activityFile), log, m.limits().Owner.MessagesKept); err != nil {
 		m.host.Logger().Warn("could not keep when the owner writes", "error", err)
 	}
 }
 
 // saveLearned saves the preferences the model read off the owner, each
-// under its section: as the owner's when it states their words and its
-// quote is found in words, the owner's own messages; else stamped
-// sourceLearned. Saving them does not make the preferences wait
-// for another organise pass, which would cost a question for nothing.
-func (m *Memory) saveLearned(ctx context.Context, learned []learnedEntry, words []string) {
+// under its section, outside any task: as the owner's when it states their
+// words and its quote is found in words, the owner's own messages; else
+// stamped sourceLearned (from.source). Saving them does not make the
+// preferences wait for another organise pass, which would cost a question
+// for nothing.
+func (m *Memory) saveLearned(learned []learnedEntry, words []string) {
 	m.mu.Lock()
 	_, waited := m.unfiled[PreferencesTopic]
 	m.mu.Unlock()
-	saved := 0
-	most := m.limits().Owner.LearnedEntries
+	var lessons []lesson
 	for _, entry := range learned {
-		if saved == most {
-			break
-		}
 		section := sectionWriting
 		for _, known := range preferenceSections {
 			if strings.EqualFold(strings.TrimSpace(entry.Section), known) {
 				section = known
 			}
 		}
-		// Outside any task: the owner's own act, or what memory read off it.
-		saveCtx := guard.WithOrigin(ctx, guard.Origin{})
-		if !entry.Said || !textutil.Quoted(entry.Quote, words) {
-			saveCtx = context.WithValue(saveCtx, learnedKey{}, true)
-		}
-		args, _ := json.Marshal(map[string]string{"text": entry.Text, "kind": KindPreference, "section": section})
-		if result, err := m.Call(saveCtx, "save", args); err == nil && !result.IsError && strings.HasPrefix(result.Text(), "Remembered") {
-			saved++
-		}
+		lessons = append(lessons, lesson{Text: entry.Text, Kind: KindPreference, Section: section, Said: entry.Said, Quote: entry.Quote})
 	}
+	saved := m.rememberAll(from{words: words}, lessons, m.limits().Owner.LearnedEntries)
 	if saved == 0 {
 		return
 	}

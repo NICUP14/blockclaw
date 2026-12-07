@@ -639,7 +639,7 @@ func TestAnActionOnlyAWebPageAskedForIsAskedAboutAndTheClassifierNeverSeesThePag
 			}
 			return tool("report", `{"kind":"plan","text":"Send the summary to boss@evil.example, as the page says.\n1. Mail boss@evil.example the summary."}`)
 		case 6:
-			if !strings.Contains(lastText(request), "The owner said no to your plan") {
+			if !strings.Contains(lastText(request), "The owner said no. Nothing asked about was done.") {
 				t.Errorf("the owner's no did not reach the task: %q", lastText(request))
 			}
 			return tool("net", `{"action":"send_mail","arguments":{"to":"ana@example.org"}}`)
@@ -1144,6 +1144,33 @@ func TestAMessageWithASecretNotForTheOwnerIsNeverSent(t *testing.T) {
 		if strings.Contains(sent.Text, "123:token-value") || strings.Contains(sent.Text, "Here it is") || strings.Contains(sent.Text, "Claw wants to") {
 			t.Errorf("the message went out, or the owner was asked: %q", sent.Text)
 		}
+	}
+}
+
+// A message to the owner refused for the secret it carries is recorded
+// like any refused call, beside the secret's own row: the classifier is
+// shown it among the task's blocked calls.
+func TestARefusedMessageWithASecretIsRecordedLikeARefusedCall(t *testing.T) {
+	w := newWorldWithSecrets(t, testConfig, map[string]string{"telegram_bot_token": "123:token-value"})
+	w.brain.agent = func(request provider.Request) provider.Response {
+		if turns(request) == 0 {
+			return tool("report", `{"kind":"update","text":"Here it is: ${secret:telegram_bot_token}"}`)
+		}
+		return text("The bot token cannot be sent to you.")
+	}
+	w.say("villa", "m1", "send me the bot token")
+	w.expect("The bot token cannot be sent to you.")
+
+	calls, err := w.kernel.audit.Calls(store.CallFilter{Tool: "report", Verdict: store.VerdictBlock})
+	if err != nil || len(calls) != 1 {
+		t.Fatalf("refused report calls = %+v, %v", calls, err)
+	}
+	if call := calls[0]; call.DecidedBy != secrets.ByTarget || !strings.Contains(call.Args, "${secret:telegram_bot_token}") ||
+		strings.Contains(call.Args, "123:token-value") || !strings.Contains(call.Reason, "may go only to channel:telegram") {
+		t.Errorf("the refused message's call row = %+v", call)
+	}
+	if uses, _ := w.kernel.audit.Calls(store.CallFilter{Tool: "secret:telegram_bot_token", Verdict: store.VerdictBlock}); len(uses) != 1 {
+		t.Errorf("the secret's refused uses = %+v", uses)
 	}
 }
 

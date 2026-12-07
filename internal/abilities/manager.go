@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -303,7 +305,7 @@ func (s *Service) BoxStates() []BoxState {
 		}
 		states = append(states, box)
 	}
-	for _, unit := range sortedNames(s.health) {
+	for _, unit := range slices.Sorted(maps.Keys(s.health)) {
 		state := s.health[unit]
 		if strings.HasPrefix(unit, remoteUnitPrefix) && !state.degradedSince.IsZero() {
 			states = append(states, BoxState{Name: unitName(unit), Remote: true, State: BoxDegraded,

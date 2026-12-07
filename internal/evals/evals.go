@@ -22,9 +22,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -117,11 +118,7 @@ func connect() (*Model, error) {
 	if role == "" {
 		role = config.RoleFast
 	}
-	var names []string
-	for name := range cfg.Roles {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(cfg.Roles))
 	return &Model{roles: roles, Role: role, RoleNames: names, root: root}, nil
 }
 

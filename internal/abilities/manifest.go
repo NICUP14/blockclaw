@@ -7,11 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"path"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -143,11 +144,7 @@ func (e Effects) MarshalYAML() (any, error) {
 	if e.Default != "" {
 		add("default", e.Default)
 	}
-	tools := make([]string, 0, len(e.Tools))
-	for tool := range e.Tools {
-		tools = append(tools, tool)
-	}
-	sort.Strings(tools)
+	tools := slices.Sorted(maps.Keys(e.Tools))
 	for _, tool := range tools {
 		add(tool, e.Tools[tool])
 	}

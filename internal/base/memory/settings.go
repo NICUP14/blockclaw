@@ -158,17 +158,11 @@ func (s Settings) topicBytes() int64 { return int64(s.Topics.MostKB) << 10 }
 
 // limits returns the settings in force.
 func (m *Memory) limits() Settings {
-	if m.config == nil {
-		return Defaults()
-	}
 	return m.config.Get()
 }
 
 // Health implements contract.HealthReporter: a settings file that is not
 // used.
 func (m *Memory) Health(context.Context) []string {
-	if m.config == nil {
-		return nil
-	}
 	return m.config.Health()
 }

@@ -14,6 +14,7 @@ import (
 
 	"blockclaw/internal/contract"
 	"blockclaw/internal/guard"
+	"blockclaw/internal/settings"
 )
 
 // fixture is a memory in a temporary folder, with the paths kept so a test
@@ -45,9 +46,9 @@ func (f *fixture) reopen() {
 	if f.Memory != nil {
 		f.Close()
 	}
-	m, err := Open(f.topics, f.dbPath)
+	m, err := openWith(f.topics, f.dbPath, settings.Open("", Defaults(), nil))
 	if err != nil {
-		f.t.Fatalf("Open: %v", err)
+		f.t.Fatalf("openWith: %v", err)
 	}
 	m.now = func() time.Time { return time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC) }
 	m.host = f.host

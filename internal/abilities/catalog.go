@@ -17,6 +17,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -63,7 +64,7 @@ func (s *Service) boxTools() []boxTool {
 		byBox[key] = append(byBox[key], manifest)
 	}
 	var tools []boxTool
-	for _, name := range sortedNames(byBox) {
+	for _, name := range slices.Sorted(maps.Keys(byBox)) {
 		if builtins[name] {
 			s.logger.Debug("a box has the name of a built-in and is not offered", "box", name)
 			continue
@@ -151,7 +152,7 @@ func (s *Service) Overview() string {
 		}
 	}
 	var lines []string
-	for _, name := range sortedNames(snapshot.Skills) {
+	for _, name := range slices.Sorted(maps.Keys(snapshot.Skills)) {
 		if isModules, _ := s.moduleSkill(name); !inBox[name] && !isModules && s.enabled(name) {
 			lines = append(lines, "- "+name+": "+snapshot.Skills[name].Description)
 		}

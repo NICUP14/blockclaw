@@ -2,8 +2,8 @@ package provider
 
 import (
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 )
@@ -73,10 +73,5 @@ func CacheTime(name string, configured time.Duration) time.Duration {
 
 // Kinds lists the provider kinds, for checking config.yaml.
 func Kinds() []string {
-	names := make([]string, 0, len(kinds))
-	for name := range kinds {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
+	return slices.Sorted(maps.Keys(kinds))
 }

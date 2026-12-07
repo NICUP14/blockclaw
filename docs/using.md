@@ -107,6 +107,7 @@ _Changed: Reminder set: #14 Fri 5 Dec 09:00: Call the notary_
 
 In this order, and nothing else: the agent's message, the earlier task it continues, what ran, what was not allowed, what changed, whether the result was not checked, then the replies it offers.
 `_Continues_` is there only for a task that continues an earlier one ([Continuing a task](#continuing-a-task)).
+`_Ran:_` starts with a job's check when the run was started with what the check found: the check runs before the run, outside it, but its output is what the run reads.
 `_No tools ran._` means the answer came from the model alone.
 `_What ran could not be read from the audit log._` stands in for `_Ran:_` when the log could not be read; the result is then not checked either.
 `_Not allowed:_` names each tool the guard refused during the task, once, and is there only when something was refused; the reasons are in the audit log ([security.md](security.md), *A blocked action*).
@@ -295,7 +296,7 @@ The message and the question come first, the details below:
 
 "What it does" is the tool's own one-line description; "Its reason" is what the agent wrote beside the calls, its words, not yours or Claw's (left out when it wrote nothing).
 After your yes, the steps of the plan go through without asking again. Claw asks again only when the agent wants something the plan does not list; that question starts "Claw wants to change the plan you approved" and shows the plan you approved before.
-A few things are asked about on their own, as "Claw wants to: …": a write to protected configuration, a message to you that carries a secret, and a call the agent makes again without stating a plan.
+A few things are asked about on their own, as "Claw wants to: …": a write to protected configuration, a final message to you that carries a secret the check refused, and a call the agent makes again without stating a plan.
 Each call is quoted whole, as the agent wrote it (secrets redacted): when the question is longer than one message of your channel, its whole text comes along as a file, so what you approve is what you could read.
 
 No single yes approves several requests.

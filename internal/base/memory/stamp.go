@@ -1,13 +1,12 @@
 package memory
 
 import (
-	"context"
 	"fmt"
 	"regexp"
 	"strings"
-	"time"
 
 	"blockclaw/internal/guard"
+	"blockclaw/internal/textutil"
 )
 
 // Every entry memory writes ends in a stamp: what kind of fact it is, when
@@ -16,9 +15,10 @@ import (
 //	- Ana is the site engineer at the villa <!-- person; 2026-11-30; you -->
 //
 // It is an HTML comment, so a topic still reads cleanly as markdown. Lines
-// the owner writes by hand need none. The source is set by the kernel from
-// the call's origin, never by the model: text the model sends is stripped
-// of anything that looks like a stamp.
+// the owner writes by hand need none. The source is decided in one place,
+// remember, from where the save came (from), which code sets, never the
+// model: text the model sends is stripped of anything that looks like a
+// stamp.
 
 // Kinds of fact, as the save tool takes them.
 const (
@@ -41,15 +41,45 @@ const (
 	sourceOwner = "you"
 )
 
-// fromTurnsKey marks a context in which memory saves what it read in a
-// task's turns itself (keep.go), not what a task asked it to save. What
-// it saves there may come from anything the task read, so it is stamped
-// "read in task N".
-type fromTurnsKey struct{}
+// from is where a save came from, set by code, never by the model. It
+// decides the save's stamp (source).
+type from struct {
+	// task is the task that saved it, or that memory read it in; 0 for none.
+	task int64
+	// read marks what memory picked out of a task's turns itself (keep.go),
+	// not what a task asked it to save: it may come from anything the task
+	// read.
+	read bool
+	// unchecked marks a save outside any task through the tool, the pass
+	// over the owner's message: it is the owner's without a quote.
+	unchecked bool
+	// words are the owner's own messages a lesson learned outside any task
+	// may quote (owner.go).
+	words []string
+}
 
-// fromTurns returns a context whose saves are stamped as read in the task.
-func fromTurns(ctx context.Context) context.Context {
-	return context.WithValue(ctx, fromTurnsKey{}, true)
+// fromOrigin is where a save through the tool came from: a task's, which
+// the guard checked against the owner's words, or, outside any task, the
+// pass over the owner's message.
+func fromOrigin(origin guard.Origin) from {
+	return from{task: origin.TaskID, unchecked: origin.TaskID == 0}
+}
+
+// source is the stamp's source of a lesson saved from src. A task's save
+// has passed the guard's check against the owner's words; what memory
+// picks out of a task's turns itself has not. Outside any task, a lesson
+// is the owner's when it states their words and its quote is found in
+// them; else memory read it off how they behave.
+func (src from) source(l lesson) string {
+	switch {
+	case src.read:
+		return fmt.Sprintf("read in task %d", src.task)
+	case src.task != 0:
+		return fmt.Sprintf("task %d", src.task)
+	case src.unchecked, l.Said && textutil.Quoted(l.Quote, src.words):
+		return sourceOwner
+	}
+	return sourceLearned
 }
 
 // Stamp is the provenance of one line.
@@ -115,27 +145,6 @@ func describeFor(text string, owner bool) string {
 		from = "learned in " + stamp.Source
 	}
 	return fmt.Sprintf("%s (%s, %s, %s)", fact, stamp.Kind, stamp.Date, from)
-}
-
-// sourceOf works out where a fact comes from, from who is saving it. A
-// task's save has passed the guard's check against the owner's words; what
-// memory picks out of a task's turns itself has not.
-func sourceOf(ctx context.Context) string {
-	origin := guard.OriginFrom(ctx)
-	switch {
-	case ctx.Value(fromTurnsKey{}) != nil:
-		return fmt.Sprintf("read in task %d", origin.TaskID)
-	case ctx.Value(learnedKey{}) != nil:
-		return sourceLearned
-	case origin.TaskID == 0:
-		return sourceOwner
-	}
-	return fmt.Sprintf("task %d", origin.TaskID)
-}
-
-// stampFor builds the stamp for a fact saved now.
-func stampFor(ctx context.Context, kind string, now time.Time) Stamp {
-	return Stamp{Kind: kind, Date: now.Format("2006-01-02"), Source: sourceOf(ctx)}
 }
 
 // forContext writes an entry for a model's context: the fact without its

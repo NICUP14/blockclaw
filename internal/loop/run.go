@@ -5,9 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"runtime/debug"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -624,11 +625,7 @@ func (a *agent) readCatalog(box string) {
 // the conversation before it stays as it was; the next read of the catalog
 // shows what changed.
 func (a *agent) catalogNotes() []provider.Block {
-	var names []string
-	for name := range a.catalogs {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(a.catalogs))
 	var notes []provider.Block
 	for _, name := range names {
 		if a.state.engine.Abilities.CatalogVersion(name) != a.catalogs[name] {

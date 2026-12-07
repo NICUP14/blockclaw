@@ -36,6 +36,8 @@ Usage:
   claw bootstrap [--update|--force]    set up this host; safe to run again
                                        (--force also replaces your config.yaml, rules.yaml,
                                        litellm.yaml and profiles, keeping each as .before-force)
+  claw bootstrap --remove [--dry-run]  remove Claw's own files from /etc/claw, each while
+                                       unchanged; your configuration and files stay
 
   claw abilities list                  list installed abilities
   claw abilities info <name>
@@ -62,6 +64,7 @@ Usage:
   claw install [<block>]               install a block; without a name, list the blocks there are
   claw uninstall <block> [--dry-run] [--purge]
                                        remove what the block installed (--purge: its box's data too)
+  claw receipt <command> <block> ...   a block's receipt: what blocks/install and blocks/uninstall run
 
   claw <command> [<subcommand>] [args] [--name value]
                                        a command of a built-in module, carried out by the
@@ -106,6 +109,8 @@ func run(args []string) error {
 		return abilitiesCommand(ctx, layout, rest)
 	case "secret":
 		return secretCommand(ctx, layout, rest)
+	case "receipt":
+		return receiptCommand(layout, rest)
 	case "install", "uninstall":
 		binary, err := os.Executable()
 		if err != nil {
@@ -325,11 +330,23 @@ func bootstrap(ctx context.Context, layout paths.Layout, args []string) error {
 	update := flags.Bool("update", false, "also replace shipped prompts, skills, recipes and manifests that differ (never config.yaml, rules.yaml or litellm.yaml)")
 	force := flags.Bool("force", false, "replace every shipped file that differs, config.yaml, rules.yaml, litellm.yaml and the AppArmor profiles too; "+
 		"each replaced file is kept as <name>.before-force (data and secrets are never touched)")
+	remove := flags.Bool("remove", false, "remove Claw's own files from /etc/claw as bootstrap's receipt lists them, each while unchanged; "+
+		"your configuration, your edits and your own files stay")
+	dry := flags.Bool("dry-run", false, "with --remove: say what it would remove, remove nothing")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	switch {
+	case *remove && (*update || *force):
+		return errors.New("--remove goes alone, or with --dry-run")
+	case *dry && !*remove:
+		return errors.New("--dry-run goes with --remove")
+	}
 	if os.Geteuid() != 0 {
 		return errors.New("bootstrap changes the system; run it with sudo")
+	}
+	if *remove {
+		return newHost(layout, os.Stdout).RemoveOwnFiles(*dry)
 	}
 	binary, err := os.Executable()
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"blockclaw/internal/settings"
 	"blockclaw/internal/store"
 )
 
@@ -115,6 +116,7 @@ func TestOlderRemindersJoinTheirSeries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	r.config = settings.Open("", Defaults(), nil)
 	t.Cleanup(func() { r.Close() })
 	f.r = r
 	items, err := r.query("1 = 1")

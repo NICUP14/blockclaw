@@ -111,32 +111,6 @@ func TestToHTML(t *testing.T) {
 	}
 }
 
-func TestToPlain(t *testing.T) {
-	cases := []struct {
-		name, in, want string
-	}{
-		{"nothing is escaped", "a < b && c > d", "a < b && c > d"},
-		{"emphasis", "**bold** and *italic* and _more_", "bold and italic and more"},
-		{"nested emphasis", "***both*** **a *b***", "both a b"},
-		{"unclosed stays", "an **unclosed marker", "an **unclosed marker"},
-		{"snake case", "max_send_file", "max_send_file"},
-		{"code span", "run `go test` now", "run go test now"},
-		{"link", "see [the docs](https://example.com)", "see the docs (https://example.com)"},
-		{"link named by its target", "[https://example.com](https://example.com)", "https://example.com"},
-		{"heading", "## Next steps", "Next steps"},
-		{"lists", "- one\n* two\n1. three", "• one\n• two\n1. three"},
-		{"code block", "```go\nx := 1\n```", "x := 1"},
-		{"escapes", `\*literal\*`, "*literal*"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := toPlain(c.in); got != c.want {
-				t.Errorf("toPlain(%q)\n got %q\nwant %q", c.in, got, c.want)
-			}
-		})
-	}
-}
-
 // awkward are inputs with markup that is unfinished, crossed or nested in
 // ways a model can produce when a message is cut short.
 var awkward = []string{
@@ -201,7 +175,6 @@ func FuzzToHTML(f *testing.F) {
 		if problem := checkHTML(toHTML(in)); problem != "" {
 			t.Errorf("toHTML(%q) = %q: %s", in, toHTML(in), problem)
 		}
-		toPlain(in)
 	})
 }
 

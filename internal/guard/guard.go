@@ -43,6 +43,11 @@ type Action struct {
 	// classifier: an approval of one exact call covers only a call
 	// quoted the same.
 	Quoted string
+	// Protected marks a write to a box's protected configuration. Only
+	// the kernel sets it, for the files tool: only the owner decides such
+	// a write (DeciderOwner), always asked, never the rules or the
+	// classifier.
+	Protected bool
 }
 
 // RecentCall is one earlier call of the task, as the audit log keeps it:
@@ -67,30 +72,63 @@ type SecretUse struct {
 	About   string   `json:"about,omitempty"`
 }
 
+// Decider is who decides a call. Every call has exactly one, chosen by
+// the guard from the call and its origin alone (Guard.Decide).
+type Decider string
+
+const (
+	// DeciderNone lets the call pass unchecked: a plain read, or a call a
+	// rule allows that carries no secret.
+	DeciderNone Decider = "none"
+	// DeciderOwner leaves the call to the owner alone: one a rule leaves
+	// to them (RuleAsk), which passes only on their yes to exactly that
+	// call; a write to a box's protected configuration (Action.Protected),
+	// which they are always asked about; a call they decided on
+	// themselves (Origin.OwnerDecided). A secret such a call carries is
+	// still the classifier's to judge, once the owner said yes.
+	DeciderOwner Decider = "owner"
+	// DeciderClassifier has the classifier judge the call against the
+	// owner's words: a call a rule sends to it, any other call that is
+	// not a plain read, and every use of a secret.
+	DeciderClassifier Decider = "classifier"
+	// DeciderRefuse refuses the call, and no answer of the owner's lifts
+	// it: a secret a worker or a destination outside its targets would
+	// carry, a read-only task's call that is not a read, a rule's block,
+	// no classifier to judge, a classifier that could not judge, a call
+	// too long for it to read.
+	DeciderRefuse Decider = "refuse"
+)
+
 // Verdict is the guard's answer for one action.
 type Verdict struct {
 	Allow bool
+	// Decider is who decided it, or who alone may lift its block.
+	Decider Decider
 	// By says what settled it: one of store.DecidedBy*.
 	By string
 	// Reason explains a block. It goes back to the agent, and is quoted
 	// when the owner is asked about the action.
 	Reason string
-	// Askable reports a block the owner's words can lift: the classifier
-	// judged the action and found no request for it. The task then asks
-	// the owner, and their reply counts for the classifier from then on.
-	// A call too long for the check to read is not askable: the agent
-	// makes it smaller.
-	Askable bool
-	// OwnerOnly marks a block only the owner lifts, by a rule that asks
-	// them (RuleAsk): the task asks them at once, about the call alone,
-	// with no retry and no plan.
-	OwnerOnly bool
 	// Note is a doubt the classifier wrote about the agent's words or the
 	// call, for the agent's model to judge. It changes nothing about Allow.
 	Note string
 	// CostUSD is what the classifier's call cost, if it was asked.
 	CostUSD float64
 }
+
+// Askable reports a block the owner's words can lift: the owner's own
+// call, or one the classifier judged and found no request for. The task
+// then asks the owner, and their reply counts from then on. A refusal is
+// not askable: a call too long for the check to read, for one, the agent
+// makes smaller.
+func (v Verdict) Askable() bool {
+	return !v.Allow && (v.Decider == DeciderOwner || v.Decider == DeciderClassifier)
+}
+
+// OwnerOnly reports a block only the owner lifts (DeciderOwner): the
+// task asks them at once, about the call alone, with no retry and no
+// plan.
+func (v Verdict) OwnerOnly() bool { return !v.Allow && v.Decider == DeciderOwner }
 
 // Outcome is what happened to an allowed action once it ran.
 type Outcome struct {
@@ -226,56 +264,71 @@ func (g *Guard) DefaultEffect() Effect { return g.Rules().DefaultEffect }
 // plain read, a read-class call that carries no web address, goes
 // unchecked.
 //
-// The order is fixed: a read-only job may only read; a call that carries
-// a secret is the lead's alone and always goes to the classifier, short of
-// a rule that blocks it; then the first matching rule decides, whatever
-// the action's effect; without a rule, a plain read passes and everything
-// else goes to the classifier.
+// Every action gets exactly one decider (decider): no one, the owner, the
+// classifier, or a refusal. Only the classifier is a model; the rest is
+// settled from the action and its origin alone.
 func (g *Guard) Decide(ctx context.Context, action Action) Verdict {
 	origin := OriginFrom(ctx)
+	verdict := g.decider(origin, action)
+	if verdict.Decider == DeciderClassifier {
+		return g.classify(ctx, origin, action)
+	}
+	return verdict
+}
 
-	if origin.ReadOnly && action.Effect != Read {
-		return Verdict{By: store.DecidedByMode, Reason: "this task may only read: it is limited to read-class tools"}
+// decider chooses who decides an action and settles what needs no model.
+// The order is fixed: a read-only task may only read; a write to
+// protected configuration is the owner's; then the first matching rule
+// decides, whatever the action's effect; without a rule, a plain read
+// passes, and the rest is the owner's own decision or the classifier's.
+// A call that carries a secret comes through DecideSecrets, which first
+// checks that it is the lead's and that the secrets' targets allow it; it
+// always goes to the classifier, short of a rule that blocks it or the
+// owner's no.
+func (g *Guard) decider(origin Origin, action Action) Verdict {
+	switch {
+	case origin.ReadOnly && action.Effect != Read:
+		return Verdict{Decider: DeciderRefuse, By: store.DecidedByMode, Reason: "this task may only read: it is limited to read-class tools"}
+	case action.Protected:
+		return Verdict{Decider: DeciderOwner, By: store.DecidedByOwner,
+			Reason: "only you change a box's protected configuration: it tells its programs where to connect and log in"}
 	}
 
-	// A secret is filled in for the lead task alone, and every use of one
-	// is judged by the classifier, whatever the rules or the effect say:
-	// a rule that lets a tool through says nothing about what it carries.
+	// Every use of a secret is judged by the classifier, whatever the
+	// rules or the effect say: a rule that lets a tool through says
+	// nothing about what it carries.
 	carries := len(action.Secrets) > 0
-	if carries && origin.WorkerID != 0 {
-		return Verdict{By: store.DecidedByLead, Reason: "only the lead task may use a secret; a worker never does"}
-	}
 
 	if rule := g.Rules().Match(action); rule != nil {
 		switch {
 		case rule.Verdict == RuleAllow && !carries:
-			return Verdict{Allow: true, By: store.DecidedByRule, Reason: rule.describe()}
+			return Verdict{Allow: true, Decider: DeciderNone, By: store.DecidedByRule, Reason: rule.describe()}
 		case rule.Verdict == RuleBlock:
-			return Verdict{By: store.DecidedByRule, Reason: rule.describe()}
+			return Verdict{Decider: DeciderRefuse, By: store.DecidedByRule, Reason: rule.describe()}
 		case rule.Verdict == RuleAsk:
-			return g.ownersCall(ctx, origin, action, rule)
+			return g.ownersCall(origin, action, rule)
 		}
-		return g.check(ctx, origin, action)
+		return ownerOrClassifier(origin, action)
 	}
 
 	if PlainRead(action) {
-		return Verdict{Allow: true, By: store.DecidedByClass}
+		return Verdict{Allow: true, Decider: DeciderNone, By: store.DecidedByClass}
 	}
-	return g.check(ctx, origin, action)
+	return ownerOrClassifier(origin, action)
 }
 
-// check decides what neither a rule nor the effect class settled: the
-// owner's own decision, such as the Undo they sent, or the classifier.
-// A secret's use is always the classifier's to judge.
-func (g *Guard) check(ctx context.Context, origin Origin, action Action) Verdict {
+// ownerOrClassifier decides what neither a rule nor the effect class
+// settled: the owner's own decision, such as the Undo they sent, or the
+// classifier. A secret's use is always the classifier's to judge.
+func ownerOrClassifier(origin Origin, action Action) Verdict {
 	if origin.OwnerDecided && len(action.Secrets) == 0 {
 		reason := strings.Join(origin.Intent, "; ")
 		if reason == "" {
 			reason = "the owner decided"
 		}
-		return Verdict{Allow: true, By: store.DecidedByOwner, Reason: reason}
+		return Verdict{Allow: true, Decider: DeciderOwner, By: store.DecidedByOwner, Reason: reason}
 	}
-	return g.classify(ctx, origin, action)
+	return Verdict{Decider: DeciderClassifier}
 }
 
 // ownersCall decides a call a rule leaves to the owner (RuleAsk): it
@@ -283,7 +336,7 @@ func (g *Guard) check(ctx context.Context, origin Origin, action Action) Verdict
 // exactly this call, and no classifier allows it. Without one it is a
 // block they are asked about at once. A secret it carries is still the
 // classifier's to judge.
-func (g *Guard) ownersCall(ctx context.Context, origin Origin, action Action, rule *Rule) Verdict {
+func (g *Guard) ownersCall(origin Origin, action Action, rule *Rule) Verdict {
 	approved := origin.OwnerDecided
 	quoted := g.Quote(action)
 	for _, approval := range origin.Approvals {
@@ -293,11 +346,11 @@ func (g *Guard) ownersCall(ctx context.Context, origin Origin, action Action, ru
 	}
 	switch {
 	case !approved:
-		return Verdict{By: store.DecidedByRule, Reason: rule.describe(), Askable: true, OwnerOnly: true}
+		return Verdict{Decider: DeciderOwner, By: store.DecidedByRule, Reason: rule.describe()}
 	case len(action.Secrets) > 0:
-		return g.classify(ctx, origin, action)
+		return Verdict{Decider: DeciderClassifier}
 	}
-	return Verdict{Allow: true, By: store.DecidedByOwner, Reason: "the owner approved this call"}
+	return Verdict{Allow: true, Decider: DeciderOwner, By: store.DecidedByOwner, Reason: "the owner approved this call"}
 }
 
 // PlainRead reports whether an action is one the guard does not check: a
@@ -317,8 +370,11 @@ func (rule *Rule) describe() string {
 	return "rule for " + strings.Join(rule.Tool, ", ")
 }
 
+// classify has the classifier judge an action. It fails closed: without
+// a classifier, or without its answer, the action is refused, and so is
+// one too long for it to read.
 func (g *Guard) classify(ctx context.Context, origin Origin, action Action) Verdict {
-	verdict := Verdict{By: store.DecidedByClassifier}
+	verdict := Verdict{Decider: DeciderRefuse, By: store.DecidedByClassifier}
 	if g.judge == nil {
 		verdict.Reason = "no classifier is configured, so actions that change or send something are blocked"
 		return verdict
@@ -336,7 +392,9 @@ func (g *Guard) classify(ctx context.Context, origin Origin, action Action) Verd
 		return verdict
 	}
 	verdict.Allow, verdict.Reason, verdict.Note, verdict.CostUSD = judgement.Allow, judgement.Reason, judgement.Note, judgement.CostUSD
-	verdict.Askable = !judgement.Allow && !judgement.TooLong
+	if !judgement.TooLong {
+		verdict.Decider = DeciderClassifier
+	}
 	return verdict
 }
 

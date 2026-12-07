@@ -39,7 +39,7 @@ One ability, `aggregator`. Its classes, from `blocks/aggregator/box/aggregator.y
 
 | Tool | Class | What it does |
 |---|---|---|
-| `check` | read | Relevant stories no digest has shown and none marked seen, from the last two days, one line each: headline, topic, score, number of sources. Model-free; the News job's check |
+| `check` | read | Relevant stories no digest has shown and none marked seen, from the last two days, newest first, one line each: headline, topic, score, number of sources. Model-free; the News job's check |
 | `digest` | local | The best stories, with sources, scores and why each matched; showing new ones moves the digest's mark |
 | `article` | read | The text of a collected item, or of an address |
 | `search` | read | Full-text search over everything collected |

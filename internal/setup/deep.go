@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -402,7 +403,7 @@ func (d *doctor) instances(uid, gid int) {
 	probe := make([]byte, 6)
 	rand.Read(probe)
 	in := instanceChecks{doctor: d, project: project, uid: uid, gid: gid, probe: ".doctor-" + hex.EncodeToString(probe)}
-	names := sortedNames(d.boxes)
+	names := slices.Sorted(maps.Keys(d.boxes))
 	for _, name := range names {
 		in.check(d.boxes[name], listed[vm.DefaultPrefix+name])
 	}

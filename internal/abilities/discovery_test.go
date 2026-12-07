@@ -1,6 +1,7 @@
 package abilities
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,7 +54,7 @@ func TestScanMergesShippedAndRuntimeFolders(t *testing.T) {
 	if len(snapshot.Problems) != 0 {
 		t.Fatalf("problems: %v", snapshot.Problems)
 	}
-	if got := strings.Join(sortedNames(snapshot.Manifests), ","); got != "cad,gis,joinery,mail" {
+	if got := strings.Join(slices.Sorted(maps.Keys(snapshot.Manifests)), ","); got != "cad,gis,joinery,mail" {
 		t.Errorf("manifests = %s", got)
 	}
 	if mail := snapshot.Manifests["mail"]; mail.Zone != ZoneProtected || mail.Box != "" {
@@ -87,7 +88,7 @@ func TestScanReportsBrokenFilesAndKeepsTheRest(t *testing.T) {
 
 	snapshot := Scan(layout)
 	if _, ok := snapshot.Manifests["good"]; !ok || len(snapshot.Manifests) != 1 {
-		t.Errorf("manifests = %v, want only the first 'good'", sortedNames(snapshot.Manifests))
+		t.Errorf("manifests = %v, want only the first 'good'", slices.Sorted(maps.Keys(snapshot.Manifests)))
 	}
 	joined := ""
 	for _, problem := range snapshot.Problems {
@@ -110,7 +111,7 @@ func TestSkillPrecedenceAndLoading(t *testing.T) {
 
 	snapshot := Scan(layout)
 	if len(snapshot.Problems) != 0 || len(snapshot.Skills) != 2 {
-		t.Fatalf("skills = %v, problems = %v", sortedNames(snapshot.Skills), snapshot.Problems)
+		t.Fatalf("skills = %v, problems = %v", slices.Sorted(maps.Keys(snapshot.Skills)), snapshot.Problems)
 	}
 	research := snapshot.Skills["research"]
 	if research.Description != "The owner's version" {
@@ -204,7 +205,7 @@ func TestASkillInTheWorkspaceIsNotPickedUp(t *testing.T) {
 	write(t, filepath.Join(layout.Workspace(), "skills", "planted", SkillFile), skillMD("planted", "Written in the workspace"))
 
 	if snapshot := Scan(layout); len(snapshot.Skills) != 0 {
-		t.Errorf("skills = %v, want none from the workspace", sortedNames(snapshot.Skills))
+		t.Errorf("skills = %v, want none from the workspace", slices.Sorted(maps.Keys(snapshot.Skills)))
 	}
 	if Signature(layout) != before {
 		t.Error("a file in the workspace changed the signature")

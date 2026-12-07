@@ -50,7 +50,7 @@ logs/            what the host scripts and test runs printed, one file per run; 
 
 Each installs its own, never the other's ([AGENTS.md](../AGENTS.md), rule 3).
 
-- **`claw bootstrap`** installs what Claw ships: `etc/`, `boxes/`, the modules' prompts, the documentation, the units and profiles.
+- **`claw bootstrap`** installs what Claw ships: `etc/`, `boxes/`, the modules' prompts, the documentation, the units and profiles. A receipt of what it put in `/etc/claw`, `/var/lib/claw/bootstrap/installed`, lets `--update` remove what a version no longer ships and `--remove` remove Claw's own files, never yours.
 - **A block's installer** (`sudo claw install <name>`, `blocks/install`) places only the block's parts:
   - its box into `/etc/claw/boxes/<name>/`, or its step in one of Claw's boxes into `/etc/claw/boxes/<box>/recipe.d/<name>.sh` and `box.d/<name>.yaml`;
   - its abilities as protected abilities, `/etc/claw/abilities/<name>.yaml`;
@@ -58,6 +58,8 @@ Each installs its own, never the other's ([AGENTS.md](../AGENTS.md), rule 3).
   - its jobs into `/etc/claw/jobs/`;
   - requests for the secrets in its `secrets.yaml`;
   - a receipt of all of it, `/var/lib/claw/blocks/<name>.installed`, which `blocks/uninstall` reads to remove exactly that.
+
+Both receipts are kept the same way, by one package, `internal/receipt`: root's alone, each entry checked against where its installer writes before anything is removed, and a file removed only while it is what was installed.
 
 ## What Claw keeps while it runs
 
@@ -69,5 +71,6 @@ Nothing here is in the repository.
 | Each module's own folder | `/var/lib/claw/modules/<module>/` |
 | Secret requests waiting for you | `/var/lib/claw/secret-requests/` |
 | Block receipts | `/var/lib/claw/blocks/` |
+| Bootstrap's receipt of Claw's own files | `/var/lib/claw/bootstrap/` |
 | The workspace: tasks, shared files, each box's state | `/home/claw/.claw/` |
 | Sealed secrets | `/etc/credstore.encrypted/` |

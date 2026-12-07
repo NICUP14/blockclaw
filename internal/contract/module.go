@@ -179,6 +179,10 @@ type TaskRequest struct {
 	Role string
 	// ReadOnly limits the task to tools that look.
 	ReadOnly bool
+	// Ran are the calls the module made for this task before it started,
+	// such as a job's check whose output is in the goal: they count as
+	// what ran, under its result and in the result check.
+	Ran []Call
 	// Label names what the task is a run of, such as a job's name. It
 	// comes back with the task's end (TaskListener).
 	Label string
@@ -323,9 +327,9 @@ type NoticeSink interface {
 
 // --- events -------------------------------------------------------------------
 
-// The kernel tells the modules of five things that happen: a task ended,
-// Claw went idle, the abilities changed, a task's older turns are
-// about to be summarised away, and the owner reacted to a task. Each is an
+// The kernel tells the modules of four things that happen: a task ended,
+// Claw went idle, a task's older turns are about to be summarised away,
+// and the owner reacted to a task. Each is an
 // optional interface below. The kernel offers every event to each module in
 // use that implements its interface, one after another, and names none.
 //
@@ -386,12 +390,6 @@ type OwnerMessage struct {
 // keeps when it last did in its folder.
 type IdleListener interface {
 	Idle(ctx context.Context)
-}
-
-// AbilitiesListener is a module that hears when the abilities change:
-// one installed, removed, switched on or off, by Claw or by hand.
-type AbilitiesListener interface {
-	AbilitiesChanged(ctx context.Context, change AbilitiesChange)
 }
 
 // AbilitiesChange names what changed, each list sorted. An update that

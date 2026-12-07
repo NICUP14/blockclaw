@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -319,7 +320,7 @@ func compare(before, after map[string]bool) contract.AbilitiesChange {
 // gone, and refreshes the skills.
 func (s *Service) syncIndex(current *Snapshot) {
 	skills := make([]*Skill, 0, len(current.Skills))
-	for _, name := range sortedNames(current.Skills) {
+	for _, name := range slices.Sorted(maps.Keys(current.Skills)) {
 		if s.enabled(name) {
 			skills = append(skills, current.Skills[name])
 		}

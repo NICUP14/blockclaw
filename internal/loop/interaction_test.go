@@ -92,10 +92,10 @@ func TestTheTaskIsToldWhichOfItsRequestsTheOwnerPicked(t *testing.T) {
 		answer, told string
 		approved     int
 	}{
-		{"All", "The owner approved every request:\n1. Remove old/one\n2. Remove old/two", 2},
-		{"2 and 1", "The owner approved every request:\n1. Remove old/one\n2. Remove old/two", 2},
-		{"None", "The owner approved none of the requests: None", 0},
-		{"2", "The owner approved only these requests:\n2. Remove old/two", 1},
+		{"All", "The owner approved: 1. Remove old/one; 2. Remove old/two\nNothing has run yet.", 2},
+		{"2 and 1", "The owner approved: 1. Remove old/one; 2. Remove old/two\nNothing has run yet.", 2},
+		{"None", "The owner said no. Nothing asked about was done.", 0},
+		{"2", "The owner approved only: 2. Remove old/two\nNothing else asked about is approved, and nothing has run yet.", 1},
 	} {
 		t.Run(c.answer, func(t *testing.T) {
 			f := newFixture(t)
@@ -124,6 +124,10 @@ func TestTheTaskIsToldWhichOfItsRequestsTheOwnerPicked(t *testing.T) {
 	}
 }
 
+// approvedBoth is what the task reads the owner approved of the two
+// calls asked about together.
+const approvedBoth = `1. shell {"box":"default","cmd":"rm old/one"}; 2. shell {"box":"default","cmd":"rm old/two"}`
+
 // Calls asked about together go as the owner picks: All allows each one,
 // None refuses each, and an answer that picks none of the replies, given
 // again after Claw asked back, allows none.
@@ -135,18 +139,15 @@ func TestCallsAskedAboutTogetherAreAllowedOnlyAsTheOwnersAnswerSays(t *testing.T
 		ran     int
 	}{
 		{"All", []string{"All"}, []string{
-			`The owner allowed shell {"box":"default","cmd":"rm old/one"}. It has not run yet.`,
-			`The owner allowed shell {"box":"default","cmd":"rm old/two"}. It has not run yet.`,
+			"The owner approved: " + approvedBoth + "\nNothing has run yet.\n" +
+				"The owner approved: " + approvedBoth + "\nNothing has run yet.",
 		}, 2},
 		{"None", []string{"None"}, []string{
-			`The owner said no to shell {"box":"default","cmd":"rm old/one"}. It was not done.`,
-			`The owner said no to shell {"box":"default","cmd":"rm old/two"}. It was not done.`,
+			"The owner said no. Nothing asked about was done.\nThe owner said no. Nothing asked about was done.",
 		}, 0},
 		{"words twice", []string{"what are these?", "still not sure"}, []string{
-			"The owner answered without picking which of the calls asked about together they allow, so none is allowed: still not sure\n" +
-				`shell {"box":"default","cmd":"rm old/one"} was not done.`,
-			"The owner answered without picking which of the calls asked about together they allow, so none is allowed: still not sure\n" +
-				`shell {"box":"default","cmd":"rm old/two"} was not done.`,
+			"The owner answered instead: still not sure\nNothing asked about was done.\n" +
+				"The owner answered instead: still not sure\nNothing asked about was done.",
 		}, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -159,7 +160,7 @@ func TestCallsAskedAboutTogetherAreAllowedOnlyAsTheOwnersAnswerSays(t *testing.T
 				told = append(told, call.last())
 				mu.Unlock()
 				switch last := call.last(); {
-				case call.turns() == 0, strings.Count(last, "was not allowed") == 2, strings.Count(last, "The owner allowed shell") == 2:
+				case call.turns() == 0, strings.Count(last, "was not allowed") == 2, strings.Count(last, "The owner approved: ") == 2:
 					return use(toolShell, shellOne, toolShell, shellTwo)
 				case strings.Contains(last, "ran rm old/one"):
 					return say("Removed both.")
@@ -209,7 +210,7 @@ func TestAPlanOfSeveralRequestsApprovedWithAllOrEveryNumberIsApprovedWhole(t *te
 					return use(toolShell, shellOne, toolShell, shellTwo)
 				case strings.Count(last, "was not allowed") == 2:
 					return use(toolReport, `{"kind":"plan","text":"Remove the folders left over from the old build.","requests":["Remove old/one","Remove old/two"]}`)
-				case strings.Contains(last, "The owner approved your plan"):
+				case strings.Contains(last, "The owner approved: "):
 					told = last
 					return use(toolShell, shellOne, toolShell, shellTwo)
 				}
@@ -222,13 +223,14 @@ func TestAPlanOfSeveralRequestsApprovedWithAllOrEveryNumberIsApprovedWhole(t *te
 				t.Fatal(err)
 			}
 			f.await(task.ID, store.TaskDone)
-			if told != "The owner approved your plan. Nothing blocked has run yet." {
+			if told != "The owner approved: 1. Remove old/one; 2. Remove old/two\nNothing has run yet." {
 				t.Errorf("the task was told %q", told)
 			}
 			if ran := f.shellsRun(); len(ran) != 2 {
 				t.Errorf("ran %q, want both commands", ran)
 			}
-			want := guard.Approval{Asked: "The plan: Remove the folders left over from the old build.\n1. Remove old/one\n2. Remove old/two",
+			want := guard.Approval{Asked: "The plan: Remove the folders left over from the old build.\n1. Remove old/one\n2. Remove old/two" +
+				"\n(asked in: Claw's plan: Remove the folders left over from the old build.)",
 				Reply: answer, Covers: guard.Cover{Tools: []string{"shell"}}}
 			if approvals := f.ownerWords(task.ID).Approvals; len(approvals) == 0 || !reflect.DeepEqual(approvals[0], want) {
 				t.Errorf("approvals = %+v, want first %+v", approvals, want)
@@ -245,8 +247,7 @@ func TestACallBlockedBesideThePlanIsNotAskedAboutInThatStep(t *testing.T) {
 	two := `shell {"box":"default","cmd":"rm old/two"}`
 	for answer, want := range map[string]string{
 		"yes": "Blocked: " + two + " was made before the owner approved your plan in this step. It was not done.",
-		"no": "Not asked again: the owner already answered about your plan in this step, and " + two +
-			" was not done. Their answer:\nThe owner said no to your plan. Nothing blocked was done.",
+		"no":  "Not asked again: the owner already answered about this in this step: The owner said no. Nothing asked about was done.",
 	} {
 		t.Run(answer, func(t *testing.T) {
 			f := newFixture(t)
@@ -300,7 +301,7 @@ func TestAnAnswerPassedOnApprovesNothing(t *testing.T) {
 				}
 				return say(call.last())
 			},
-			told: "The owner answered about your plan by passing something on, which is not an approval. Nothing blocked was done.",
+			told: "The owner passed something on, which is not an approval. Nothing asked about was done.",
 		},
 		"to a question": {
 			script: func(call modelCall) (provider.Response, error) {

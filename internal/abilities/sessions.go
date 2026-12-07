@@ -10,12 +10,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -266,7 +268,7 @@ func (s *Service) command(manifest *Manifest) (command *exec.Cmd, preamble []byt
 	}
 	env := s.instanceEnv(manifest.Box)
 	var secret strings.Builder
-	for _, key := range sortedNames(t.Env) {
+	for _, key := range slices.Sorted(maps.Keys(t.Env)) {
 		value := t.Env[key]
 		if !secrets.HasPlaceholder(value) {
 			env[key] = value

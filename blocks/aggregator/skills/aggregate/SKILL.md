@@ -22,7 +22,7 @@ Nothing is followed until the owner says what they care about.
 ## Reading what came in
 
 - Anything not seen before counts as new, however long ago it was published: a feed's first read brings what it holds now, its older items too.
-- `check` lists the relevant stories no digest has shown and none marked seen, from the last two days, one line each: headline, topic, score and number of sources. It costs nothing and moves no mark; the News job runs it every hour.
+- `check` lists the relevant stories no digest has shown and none marked seen, from the last two days, newest first, one line each: headline, topic, score and number of sources. It costs nothing and moves no mark; the News job runs it every hour.
 - `digest` gives the best new stories with their sources, scores and why each matched. Showing them moves the digest's mark, so they do not come again as new. `new_only: false` with `hours` shows a period again, shown or not.
 - `article` gives an item's whole text, in parts (`offset`). Read it before you summarise a story: titles mislead.
 - `search` looks through everything collected (words, "phrases", -exclusions).

@@ -103,6 +103,10 @@ type Host struct {
 	AsRoot func() bool
 	// Out receives the progress report.
 	Out io.Writer
+
+	// made are the folders this run created in /etc/claw, for the
+	// receipt of Claw's own files.
+	made map[string]bool
 }
 
 // NewHost returns the real machine.
@@ -232,10 +236,13 @@ func (h *Host) Bootstrap(ctx context.Context, opts BootstrapOptions) error {
 		{"service units", h.installUnits},
 		{"model gateway secrets", h.SyncGatewayCredentials},
 	}
+	// What Claw's own files in /etc/claw are now, after the configuration
+	// step (and --force's), for the next update and for --remove.
+	at := slices.IndexFunc(steps, func(s step) bool { return strings.HasPrefix(s.name, "configuration") }) + 1
+	steps = slices.Insert(steps, at, step{"receipt of Claw's own files", func(context.Context) (bool, error) { return h.keepReceipt(opts) }})
 	if opts.Force {
 		// Right after the configuration step, so the steps that read
 		// config.yaml and litellm.yaml read the shipped ones.
-		at := slices.IndexFunc(steps, func(s step) bool { return strings.HasPrefix(s.name, "configuration") }) + 1
 		steps = slices.Insert(steps, at, step{"shipped files replaced (--force)", h.forceShippedFiles})
 	}
 
@@ -578,7 +585,7 @@ func (h *Host) copyTree(tree shippedTree, update, removeUnknown bool) (bool, err
 		}
 		destination := h.at(filepath.Join(target, relative))
 		if entry.IsDir() {
-			return os.MkdirAll(destination, 0o755)
+			return h.makeFolder(filepath.Join(target, relative))
 		}
 		content, err := fs.ReadFile(tree.files, path)
 		if err != nil {
@@ -622,33 +629,29 @@ func (h *Host) installDocs(update bool) (bool, error) {
 			return err
 		}
 		destination := filepath.Join(target, filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
+		if err := h.makeFolder(filepath.Join(h.Layout.EtcSkills(), guide, filepath.Dir(filepath.FromSlash(path)))); err != nil {
 			return err
 		}
 		installed, err := h.installFile(destination, content, update)
 		changed = changed || installed
 		return err
 	})
-	if err != nil {
-		return changed, err
-	}
-	// The docs/ folder is Claw's own, not the owner's: a document the
-	// binary no longer ships goes, so the agent never reads outdated text
-	// (README.md an older bootstrap put there among them).
-	stale, err := filepath.Glob(filepath.Join(target, "docs", "*.md"))
-	if err != nil {
-		return changed, err
-	}
-	for _, path := range stale {
-		if _, err := fs.Stat(h.Docs, "docs/"+filepath.Base(path)); err == nil {
-			continue
+	return changed, err
+}
+
+// makeFolder makes a folder of Claw's configuration, and notes each it
+// created, for the receipt (keepReceipt).
+func (h *Host) makeFolder(folder string) error {
+	for missing := folder; ; missing = filepath.Dir(missing) {
+		if _, err := os.Lstat(h.at(missing)); err == nil || missing == filepath.Dir(missing) {
+			break
 		}
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return changed, err
+		if h.made == nil {
+			h.made = map[string]bool{}
 		}
-		changed = true
+		h.made[missing] = true
 	}
-	return changed, nil
+	return os.MkdirAll(h.at(folder), 0o755)
 }
 
 // installFile writes one shipped file as root's. A file already there is
@@ -1295,29 +1298,7 @@ func (h *Host) openFirewall(ctx context.Context) (bool, error) {
 			changed = true
 		}
 	}
-	// Rules earlier versions added that would now let more through than
-	// is meant.
-	for _, rule := range retiredUfwRules(string(status)) {
-		if _, err := h.Run(ctx, "ufw", append([]string{"delete"}, rule...)...); err != nil {
-			return changed, err
-		}
-		changed = true
-	}
 	return changed, nil
-}
-
-// retiredUfwRules returns the rules of earlier versions still listed in
-// `ufw status`. The offline bridge once could ask the host for names
-// (port 53); its instances look up nothing now.
-func retiredUfwRules(status string) [][]string {
-	var rules [][]string
-	for _, line := range strings.Split(status, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) >= 3 && fields[0] == "53" && fields[1] == "on" && fields[2] == vm.OfflineNetworkName {
-			return append(rules, []string{"allow", "in", "on", vm.OfflineNetworkName, "to", "any", "port", "53"})
-		}
-	}
-	return rules
 }
 
 // units are the systemd units that ship with Claw.

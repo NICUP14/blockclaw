@@ -1,7 +1,7 @@
 // What the kernel routes to the modules: problems, what every task should
-// know, their health, and the five events of package contract (a task
-// ended, Claw went idle, the abilities changed, a task's turns are
-// about to be compacted, the owner reacted to a task). Each is offered to
+// know, their health, and the four events of package contract (a task
+// ended, Claw went idle, a task's turns are about to be compacted, the
+// owner reacted to a task). Each is offered to
 // every module in use that implements the matching optional interface;
 // none is known by name.
 
@@ -94,7 +94,7 @@ func (k *Kernel) moduleHealth(ctx context.Context) []string {
 	return lines
 }
 
-// --- the five events -------------------------------------------------------
+// --- the four events -------------------------------------------------------
 
 // taskEnded tells the modules how a task ended, whoever started it, and
 // returns the lines they add to its result. A task ending is activity.
@@ -174,16 +174,13 @@ func (k *Kernel) compacting(_ context.Context, task store.Task, turns string) {
 }
 
 // abilitiesChanged starts and stops the modules' threads to match what
-// is in use now, then tells the modules what changed.
+// is in use now.
 func (k *Kernel) abilitiesChanged(change contract.AbilitiesChange) {
 	k.logger.Info("the abilities changed", "added", change.Added, "removed", change.Removed,
 		"enabled", change.Enabled, "disabled", change.Disabled)
 	k.syncRunners()
 	// A module switched on or off brings or takes its commands.
 	k.inBackground(func() { k.showCommands(k.lifetime) })
-	for _, listener := range implementing[contract.AbilitiesListener](k) {
-		listener.AbilitiesChanged(k.lifetime, change)
-	}
 }
 
 // idle is what the kernel does when Claw has gone quiet: it compacts

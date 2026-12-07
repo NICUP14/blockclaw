@@ -12,11 +12,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"golang.org/x/term"
 
 	"blockclaw/internal/paths"
+	"blockclaw/internal/receipt"
 	"blockclaw/internal/secrets"
 	"blockclaw/internal/setup"
 )
@@ -239,7 +239,7 @@ func asker(layout paths.Layout) func(secrets.Pending) string {
 	return func(request secrets.Pending) string {
 		switch {
 		case request.Owner == 0:
-			if block := blockOfSecret(layout, request.Name, 0); block != "" {
+			if block := blockOfSecret(layout, request.Name, receipt.System()); block != "" {
 				return "the " + block + " block"
 			}
 			return "root"
@@ -250,40 +250,22 @@ func asker(layout paths.Layout) func(secrets.Pending) string {
 	}
 }
 
-// blockOfSecret finds the block whose receipt lists a secret (blocks/receipt.sh),
-// or "". Like blocks/uninstall it trusts only receipts of the account
-// root, in their folder of root's, neither a link: /var/lib/claw around
-// them is the kernel's user's.
-func blockOfSecret(layout paths.Layout, name string, root uint32) string {
-	if !rootsAlone(layout.BlockReceipts(), root) {
-		return ""
-	}
-	receipts, _ := filepath.Glob(filepath.Join(layout.BlockReceipts(), "*.installed"))
-	for _, receipt := range receipts {
-		if !rootsAlone(receipt, root) {
-			continue
-		}
-		data, err := os.ReadFile(receipt)
+// blockOfSecret finds the block whose receipt lists a secret
+// (internal/receipt), or "". Like blocks/uninstall it trusts only
+// receipts that are root's alone, in their folder of root's: /var/lib/claw
+// around them is the kernel's user's.
+func blockOfSecret(layout paths.Layout, name string, trust receipt.Trust) string {
+	files, _ := filepath.Glob(filepath.Join(layout.BlockReceipts(), "*.installed"))
+	for _, file := range files {
+		entries, err := receipt.Read(file, trust, receipt.Blocks(layout.Etc))
 		if err != nil {
 			continue
 		}
-		for _, line := range strings.Split(string(data), "\n") {
-			if fields := strings.Split(line, "\t"); len(fields) >= 2 && fields[0] == "secret" && fields[1] == name {
-				return strings.TrimSuffix(filepath.Base(receipt), ".installed")
+		for _, entry := range entries {
+			if entry.What == receipt.Secret && entry.Path == name {
+				return strings.TrimSuffix(filepath.Base(file), ".installed")
 			}
 		}
 	}
 	return ""
-}
-
-// rootsAlone reports whether path is a folder or a plain file, not a link,
-// of the account root that no one else may write (blocks/receipt.sh,
-// receipt_trusted).
-func rootsAlone(path string, root uint32) bool {
-	info, err := os.Lstat(path)
-	if err != nil || info.Mode()&fs.ModeSymlink != 0 || !(info.IsDir() || info.Mode().IsRegular()) {
-		return false
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	return ok && stat.Uid == root && info.Mode().Perm()&0o022 == 0
 }

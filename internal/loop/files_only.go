@@ -46,21 +46,21 @@ func (a *agent) askAboutFiles(ctx context.Context) (*ending, error) {
 	if len(names) > 1 {
 		it = "them"
 	}
-	question := fmt.Sprintf("You sent %s. What should I do with %s?", joinNames(names), it)
-	reply, answered, err := a.waitForOwner(ctx, "", chat.Post{Kind: chat.KindNeedsYou, Text: question}, maxAnswerWait)
+	text := fmt.Sprintf("You sent %s. What should I do with %s?", joinNames(names), it)
+	ans, err := a.ownerAnswers(ctx, question{post: chat.Post{Kind: chat.KindNeedsYou, Text: text}, wait: maxAnswerWait})
 	if err != nil {
 		return nil, err
 	}
 	if err := e.Core.Set(filesOnlyKey(state.task.ID), ""); err != nil {
 		return nil, err
 	}
-	if !answered {
+	if ans.verdict == noAnswer {
 		return &ending{Status: store.TaskDone, Kind: chat.KindResult,
 			Text: fmt.Sprintf("You did not say what to do with %s, so I did nothing with %s.", joinNames(names), it)}, nil
 	}
 
-	goal := strings.TrimSpace(reply.text)
-	if reply.untrusted {
+	goal := strings.TrimSpace(ans.reply.text)
+	if ans.verdict == answerPassedOn {
 		goal = passedOn(goal)
 	}
 	state.mu.Lock()

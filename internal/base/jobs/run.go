@@ -37,6 +37,8 @@ type outcome struct {
 	report *report
 	// goal, when set, starts a full run of the job with this as its goal.
 	goal string
+	// checked are the check's calls when goal holds their output.
+	checked []contract.Call
 	// run is what is recorded of it: how it went and why. Starting the
 	// task fills in its number.
 	run Run
@@ -70,7 +72,7 @@ func (j *Jobs) start(ctx context.Context, job Job) error {
 			Replies: []string{"Look into it"},
 		})
 	case decided.goal != "":
-		run.Task, err = j.launch(ctx, job, decided.goal)
+		run.Task, err = j.launch(ctx, job, decided.goal, decided.checked)
 	}
 	if err != nil {
 		run = Run{Outcome: runFailed, Detail: err.Error()}
@@ -83,8 +85,10 @@ func (j *Jobs) start(ctx context.Context, job Job) error {
 
 // launch starts a full run of a job with goal, and keeps when it started
 // until its end is heard (TaskEnded), so a run started by hand never
-// doubles one still going. It returns the task's number.
-func (j *Jobs) launch(ctx context.Context, job Job, goal string, asked ...string) (int64, error) {
+// doubles one still going. checked are the check's calls whose output
+// the goal holds, which count as what the run ran. It returns the task's
+// number.
+func (j *Jobs) launch(ctx context.Context, job Job, goal string, checked []contract.Call, asked ...string) (int64, error) {
 	// For a run started by hand, also the owner's messages that asked
 	// for it.
 	intent := append(judgedOn(job), asked...)
@@ -93,7 +97,7 @@ func (j *Jobs) launch(ctx context.Context, job Job, goal string, asked ...string
 	j.mu.Unlock()
 	task, err := j.host.StartTask(ctx, contract.TaskRequest{
 		Chat: runChat(job), Goal: goal, Intent: intent, Role: j.role(job),
-		ReadOnly: job.Mode == ModeRead, Label: job.Name, Level: j.level(job, true),
+		ReadOnly: job.Mode == ModeRead, Ran: checked, Label: job.Name, Level: j.level(job, true),
 	})
 	if err != nil {
 		j.ended(job.Name)
@@ -171,7 +175,7 @@ func (j *Jobs) runNow(ctx context.Context, name, list string, also asked) (strin
 		return fmt.Sprintf("%s is already running: its run started at %s and has not finished",
 			name, since.In(j.host.Now().Location()).Format("Mon 2 Jan 15:04")), false
 	}
-	task, err := j.launch(ctx, job, goal(job, "", also.request), also.intent...)
+	task, err := j.launch(ctx, job, goal(job, "", also.request), nil, also.intent...)
 	if err != nil {
 		j.record(name, Run{Outcome: runFailed, Detail: "started by hand: " + err.Error()})
 		return fmt.Sprintf("the run of %s could not start: %v", name, err), false
@@ -237,9 +241,9 @@ func (j *Jobs) decide(ctx context.Context, job Job) outcome {
 	verdict, err := j.judge(ctx, watchInput{Question: job.Prompt, Until: job.Until, Notebook: job.Notebook, Previous: previous, Current: output})
 	switch {
 	case err != nil:
-		return outcome{goal: goal(job, output, ""), run: Run{Outcome: runStarted, Detail: "the check's output changed, and judging it failed: " + err.Error()}}
+		return outcome{goal: goal(job, output, ""), checked: job.Check, run: Run{Outcome: runStarted, Detail: "the check's output changed, and judging it failed: " + err.Error()}}
 	case verdict.NeedsRun:
-		return outcome{goal: goal(job, output, ""), run: Run{Outcome: runStarted, Detail: "the check's output changed, and the judge asked for a full run: " + verdict.Reason}}
+		return outcome{goal: goal(job, output, ""), checked: job.Check, run: Run{Outcome: runStarted, Detail: "the check's output changed, and the judge asked for a full run: " + verdict.Reason}}
 	case !verdict.Relevant:
 		return outcome{run: Run{Outcome: runNotWorthTelling, Detail: verdict.Reason}}
 	}

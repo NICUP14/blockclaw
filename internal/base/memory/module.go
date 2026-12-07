@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"blockclaw/internal/base/internal/toolcall"
 	"blockclaw/internal/contract"
 	"blockclaw/internal/settings"
 	"blockclaw/internal/store"
@@ -56,7 +57,7 @@ func (m *Memory) Background(chat string) string {
 		if err == nil {
 			body, cut := t.body("", m.limits().Shown.ChatTopicChars)
 			if cut > 0 {
-				body += fmt.Sprintf("\n(%s more)", plural(cut, "entry"))
+				body += fmt.Sprintf("\n(%s more)", toolcall.Plural(cut, "entry"))
 			}
 			if body == "" {
 				body = "Nothing yet."
@@ -89,7 +90,7 @@ func (m *Memory) index(chatTopic string) string {
 		if s.Description != "" {
 			line += " — " + s.Description
 		}
-		line += fmt.Sprintf(" (%s)", plural(s.Entries, "entry"))
+		line += fmt.Sprintf(" (%s)", toolcall.Plural(s.Entries, "entry"))
 		if size += len(line) + 1; size > most {
 			lines = append(lines, fmt.Sprintf("- … and %d more topics", len(summaries)-i))
 			break
@@ -150,7 +151,7 @@ func (m *Memory) recall(query string, limit int) ([]string, error) {
 		body, cut := t.body("  ", room-len(head))
 		text := head + "\n" + body
 		if cut > 0 {
-			text += fmt.Sprintf("\n  (%s more)", plural(cut, "entry"))
+			text += fmt.Sprintf("\n  (%s more)", toolcall.Plural(cut, "entry"))
 		}
 		recalled = append(recalled, text)
 		used += len(text)

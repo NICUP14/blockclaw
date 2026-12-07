@@ -128,9 +128,9 @@ func TestSendRecordsRefsAndTheRepliesOffered(t *testing.T) {
 	}
 
 	// The message is tied to its task, and its offer to the message.
-	taskID, kind, err := f.core.TaskForRef("telegram", string(ref))
-	if err != nil || taskID != task.ID || kind != store.RefResult {
-		t.Errorf("ref = %d, %q, %v", taskID, kind, err)
+	taskID, err := f.core.TaskForRef("telegram", string(ref))
+	if err != nil || taskID != task.ID {
+		t.Errorf("ref = %d, %v", taskID, err)
 	}
 	offer, err := f.core.OfferAt(f.chat.ID, string(ref))
 	if err != nil || offer.Text != "Here is the plan." || offer.TaskID != task.ID || len(offer.Reverse) != 1 ||
@@ -266,8 +266,8 @@ func TestStatusIsOneMessageThatKeepsBeingEdited(t *testing.T) {
 	if len(edits) > 2 {
 		t.Errorf("%d edits for a burst of updates; they should be coalesced", len(edits))
 	}
-	if _, kind, err := f.core.TaskForRef("telegram", string(edits[0].Ref)); err != nil || kind != store.RefStatus {
-		t.Errorf("status ref kind = %q, %v", kind, err)
+	if _, err := f.core.TaskForRef("telegram", string(edits[0].Ref)); err != nil {
+		t.Errorf("the status message is not tied to its task: %v", err)
 	}
 }
 

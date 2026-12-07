@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -234,7 +236,7 @@ func (s *Service) installPluginServers(ctx context.Context, request InstallReque
 	servers map[string]pluginServer, box, sourceDir, filesDir, version string) ([]string, error) {
 	var parts []string
 	steps := plugin.Claw.Install
-	for _, serverName := range sortedNames(servers) {
+	for _, serverName := range slices.Sorted(maps.Keys(servers)) {
 		manifest, err := pluginManifest(serverName, servers[serverName], plugin, box, filesDir)
 		if err != nil {
 			return nil, fmt.Errorf("MCP server %s: %w", serverName, err)

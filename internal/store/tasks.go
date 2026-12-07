@@ -61,9 +61,6 @@ type Task struct {
 	CostUSD   float64
 	Steps     int
 
-	StatusRef string // the status message the kernel keeps editing
-	ResultRef string // the message that carried the result
-
 	Result  string
 	Summary string // one paragraph written back to the chat
 	Error   string
@@ -74,14 +71,14 @@ type Task struct {
 }
 
 const taskColumns = `id, space_id, kind, module, job, read_only, level, continues, goal, status, role, tokens,
-	cost_usd, steps, status_ref, result_ref, result, summary, error, created, started, finished`
+	cost_usd, steps, result, summary, error, created, started, finished`
 
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	var readOnly int
 	var created, started, finished int64
 	err := row.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Module, &t.Label, &readOnly, &t.Level, &t.Continues, &t.Goal, &t.Status, &t.Role,
-		&t.Tokens, &t.CostUSD, &t.Steps, &t.StatusRef, &t.ResultRef, &t.Result,
+		&t.Tokens, &t.CostUSD, &t.Steps, &t.Result,
 		&t.Summary, &t.Error, &created, &started, &finished)
 	t.ReadOnly = readOnly != 0
 	t.Created, t.Started, t.Finished = fromUnix(created), fromUnix(started), fromUnix(finished)
@@ -140,9 +137,9 @@ func (c *Core) CreateTaskWith(t Task, intent []IntentLine, keys func(id int64) m
 // SaveTask writes every mutable field of a task back.
 func (c *Core) SaveTask(t Task) error {
 	_, err := c.db.Exec(`UPDATE tasks SET status = ?, role = ?, tokens = ?, cost_usd = ?,
-		steps = ?, status_ref = ?, result_ref = ?, result = ?, summary = ?, error = ?, started = ?, finished = ?
+		steps = ?, result = ?, summary = ?, error = ?, started = ?, finished = ?
 		WHERE id = ?`,
-		t.Status, t.Role, t.Tokens, t.CostUSD, t.Steps, t.StatusRef, t.ResultRef,
+		t.Status, t.Role, t.Tokens, t.CostUSD, t.Steps,
 		t.Result, t.Summary, t.Error, toUnix(t.Started), toUnix(t.Finished), t.ID)
 	return err
 }
@@ -505,7 +502,7 @@ func (c *Core) Workers(taskID int64) ([]Worker, error) {
 	return collect(rows, scanWorker)
 }
 
-// --- message refs and actions ----------------------------------------------
+// --- message refs and offers -----------------------------------------------
 
 // Kinds of message a ref can point at.
 const (
@@ -524,9 +521,9 @@ func (c *Core) PutRef(channel, ref string, taskID int64, kind string) error {
 }
 
 // TaskForRef finds the task a channel message belongs to.
-func (c *Core) TaskForRef(channel, ref string) (taskID int64, kind string, err error) {
-	err = c.db.QueryRow("SELECT task_id, kind FROM message_refs WHERE channel = ? AND ref = ?", channel, ref).Scan(&taskID, &kind)
-	return taskID, kind, notFound(err)
+func (c *Core) TaskForRef(channel, ref string) (taskID int64, err error) {
+	err = c.db.QueryRow("SELECT task_id FROM message_refs WHERE channel = ? AND ref = ?", channel, ref).Scan(&taskID)
+	return taskID, notFound(err)
 }
 
 // ToolCall is a tool call written down to be run later: to reverse what an
@@ -607,9 +604,6 @@ type Offer struct {
 	// holds before them.
 	Words   string
 	Created time.Time
-	// Closed is set once the offer no longer stands for its chat's
-	// messages, such as once it was answered.
-	Closed time.Time
 }
 
 // PutOffer stores the replies offered under a message.
@@ -632,7 +626,7 @@ func (c *Core) PutOffer(o Offer) error {
 	return err
 }
 
-const offerColumns = "id, space_id, ref, task_id, text, replies, question, reverse, request, words, created, closed"
+const offerColumns = "id, space_id, ref, task_id, text, replies, question, reverse, request, words, created"
 
 // Offer returns an offer by its id.
 func (c *Core) Offer(id string) (Offer, error) {
@@ -684,8 +678,8 @@ func scanOffer(row interface{ Scan(...any) error }) (Offer, error) {
 	var o Offer
 	var replies, reverse string
 	var question int
-	var created, closed int64
-	err := row.Scan(&o.ID, &o.ChatID, &o.Ref, &o.TaskID, &o.Text, &replies, &question, &reverse, &o.Request, &o.Words, &created, &closed)
+	var created int64
+	err := row.Scan(&o.ID, &o.ChatID, &o.Ref, &o.TaskID, &o.Text, &replies, &question, &reverse, &o.Request, &o.Words, &created)
 	if err != nil {
 		return Offer{}, notFound(err)
 	}
@@ -697,7 +691,7 @@ func scanOffer(row interface{ Scan(...any) error }) (Offer, error) {
 			return Offer{}, fmt.Errorf("offer %s holds unreadable calls: %w", o.ID, err)
 		}
 	}
-	o.Question, o.Created, o.Closed = question != 0, fromUnix(created), fromUnix(closed)
+	o.Question, o.Created = question != 0, fromUnix(created)
 	return o, nil
 }
 

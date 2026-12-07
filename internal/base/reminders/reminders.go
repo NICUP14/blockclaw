@@ -94,7 +94,7 @@ type Reminders struct {
 	now func() time.Time
 	loc *time.Location
 	// host is how the module says reminders; it is set when the kernel
-	// opens the module, and config with it. Without, the defaults apply.
+	// opens the module, and config with it.
 	host   contract.Host
 	config *settings.File[Settings]
 }

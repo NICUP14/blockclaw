@@ -49,3 +49,21 @@ func TestResult(t *testing.T) {
 		t.Errorf("broken = %+v, %v", result, err)
 	}
 }
+
+func TestPluralWritesTheNounForTheCount(t *testing.T) {
+	for _, c := range []struct {
+		count int
+		noun  string
+		want  string
+	}{
+		{1, "entry", "1 entry"},
+		{2, "entry", "2 entries"},
+		{3, "day", "3 days"},
+		{0, "section", "0 sections"},
+		{2, "heading level", "2 heading levels"},
+	} {
+		if got := Plural(c.count, c.noun); got != c.want {
+			t.Errorf("Plural(%d, %q) = %q, want %q", c.count, c.noun, got, c.want)
+		}
+	}
+}

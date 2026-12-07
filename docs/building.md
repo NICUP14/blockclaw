@@ -148,9 +148,9 @@ guard ──► server ──► result: secrets scrubbed, long text trimmed ─
 Every call of every tool goes through the guard, under its full name (`<ability>.<tool>`), with its effect class from the manifest:
 
 ```
-call ─► read-only job? ─► worker with a secret? ─► first matching rule in rules.yaml
-                                                     │ allow / block / classify
-                                                     ▼ (no rule)
+call ─► secret: a worker, or not its target? ─► read-only job? ─► first matching rule in rules.yaml
+                                                                    │ allow / block / ask / classify
+                                                                    ▼ (no rule)
                                     plain read? ── yes ─► runs, audited
                                          │ no
                                          ▼
@@ -181,7 +181,7 @@ Open(host contract.Host) ─► contract.Builtin  (its tools: Name, Description,
    ├─ HealthReporter   lines in `claw doctor`
    ├─ Background, Contextual, Recaller   text in every task's context
    ├─ TaskListener, IdleListener, CompactionListener,
-   │  FeedbackListener, AbilitiesListener    the kernel's events
+   │  FeedbackListener    the kernel's events
    └─ Closer           released at shutdown
    │
    └─ Guide: its skills, quick-pass and result-check guidance, the tools

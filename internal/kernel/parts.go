@@ -8,8 +8,9 @@ package kernel
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 
 	"blockclaw/internal/abilities"
@@ -120,12 +121,7 @@ func CheckChatChannel(name string, settings config.Channel) error {
 // ChatAdapters lists the chat channels Claw has, for checking
 // config.yaml.
 func ChatAdapters() []string {
-	names := make([]string, 0, len(chatAdapters))
-	for name := range chatAdapters {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
+	return slices.Sorted(maps.Keys(chatAdapters))
 }
 
 // chatChannels builds the channels named in config.yaml. One whose

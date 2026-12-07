@@ -17,7 +17,9 @@ package memory
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"blockclaw/internal/textutil"
@@ -97,7 +99,7 @@ func (m *Memory) allArchivesIn(root *os.Root) ([]*topic, error) {
 		return nil, err
 	}
 	var archives []*topic
-	for _, name := range sortedNames(stamps) {
+	for _, name := range slices.Sorted(maps.Keys(stamps)) {
 		t, err := m.loadTopicIn(root, name)
 		if err != nil {
 			if isProblem(err) {

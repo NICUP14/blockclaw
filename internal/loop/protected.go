@@ -1,8 +1,9 @@
 // Writes to a box's protected configuration: the paths of its state
 // that its recipe protected (docs/security.md, "Protected configuration").
-// Neither the rules nor the classifier judge such a write: it always goes
-// to the owner, quoted with its whole content, and only their yes makes
-// Claw write it, through root inside the instance.
+// Only the owner decides such a write (guard.DeciderOwner), never the
+// rules or the classifier: it always goes to them, quoted with its whole
+// content, and only their yes makes Claw write it, through root inside
+// the instance.
 
 package loop
 
@@ -17,7 +18,6 @@ import (
 	"blockclaw/internal/chat"
 	"blockclaw/internal/contract"
 	"blockclaw/internal/guard"
-	"blockclaw/internal/store"
 )
 
 // writeProtected handles files.write and files.append to a path in the
@@ -58,12 +58,14 @@ func (a *agent) writeProtected(ctx context.Context, raw json.RawMessage, path st
 		return contract.ErrorResult("the content holds a secret's value, and a secret is never written to a file. Leave that field empty: the server gets its secrets as it starts")
 	}
 
-	action := guard.Action{Tool: toolFiles, Effect: guard.Local, Args: raw}
+	action := guard.Action{Tool: toolFiles, Effect: guard.Local, Args: raw, Protected: true}
 	ctx = guard.WithOrigin(ctx, a.origin)
+	// Only the owner decides it (guard.DeciderOwner): they are asked now.
+	verdict := e.Guard.Decide(ctx, action)
 	block := contract.Blocked{
 		Action: fmt.Sprintf("write %s in the protected configuration of the %s box (%s), %s:\n%s",
 			file, box, path, chat.FormatSize(int64(len(args.Content))), args.Content),
-		Reason: "only you change a box's protected configuration: it tells its programs where to connect and log in",
+		Reason: verdict.Reason,
 		Tool:   toolFiles,
 	}
 	// The owner reads all of it before saying yes, in one message of their
@@ -77,7 +79,7 @@ func (a *agent) writeProtected(ctx context.Context, raw json.RawMessage, path st
 			"Ask the owner to change it on the host instead", -room))
 	}
 	allowed, said := a.askAbout(ctx, block)
-	verdict := guard.Verdict{Allow: allowed, By: store.DecidedByOwner, Reason: block.Reason}
+	verdict.Allow = allowed
 	if !allowed {
 		e.Guard.Record(ctx, action, verdict, guard.Outcome{})
 		return said
@@ -89,10 +91,10 @@ func (a *agent) writeProtected(ctx context.Context, raw json.RawMessage, path st
 	if err != nil {
 		outcome.Error = err.Error()
 		e.Guard.Record(ctx, action, verdict, outcome)
-		return contract.ErrorResult(e.Redact(fmt.Sprintf("The owner allowed it, but the write failed: %v", err)))
+		return contract.ErrorResult(e.Redact(fmt.Sprintf("The owner approved it, but the write failed: %v", err)))
 	}
 	e.Guard.Record(ctx, action, verdict, outcome)
-	return contract.TextResult(fmt.Sprintf("The owner allowed it. Wrote %s to %s; it is locked again, and the %s box's servers start again with it.",
+	return contract.TextResult(fmt.Sprintf("The owner approved it. Wrote %s to %s; it is locked again, and the %s box's servers start again with it.",
 		chat.FormatSize(int64(len(args.Content))), path, box))
 }
 

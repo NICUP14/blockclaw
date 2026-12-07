@@ -28,6 +28,11 @@ func blocksCommand(dir, script string, args []string, root bool, stdout, stderr 
 	}
 	cmd := exec.Command(filepath.Join(dir, script), args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
+	// The scripts call claw back (claw receipt, claw abilities add, claw
+	// secret request): this one, whatever else is on the PATH.
+	if self, err := os.Executable(); err == nil {
+		cmd.Env = append(os.Environ(), "CLAW="+self)
+	}
 	// Not tied to claw's context: Ctrl-C reaches the script from the
 	// terminal, and claw waits for it to clean up and exit.
 	err := cmd.Run()

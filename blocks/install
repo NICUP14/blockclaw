@@ -51,10 +51,11 @@
 # to take the folder's.
 #
 # What it placed is written down in a receipt,
-# /var/lib/claw/blocks/<name>.installed (blocks/receipt.sh), which
-# `sudo claw uninstall <name>` replays. Run again, it removes what the
-# folder no longer ships, then replaces the receipt. A skill, job or
-# ability another block's receipt lists is that block's: it refuses one.
+# /var/lib/claw/blocks/<name>.installed (internal/receipt, through
+# `claw receipt`), which `sudo claw uninstall <name>` replays. Run again,
+# it removes what the folder no longer ships, then replaces the receipt.
+# A skill, job or ability another block's receipt lists is that block's:
+# it refuses one.
 # It also refuses a skill named like one of Claw's own (etc/skills/) and
 # a box/ named like one of Claw's own boxes (boxes/).
 #
@@ -81,8 +82,9 @@ if [[ $EUID -ne 0 ]]; then
 fi
 # shellcheck source=../tools/log.sh
 source "$here/../tools/log.sh"
-# shellcheck source=receipt.sh
-source "$here/receipt.sh"
+# Every step of the receipt is claw's (claw receipt): the claw that runs
+# this script, which claw install names in CLAW.
+claw="${CLAW:-claw}"
 log_to "$(cd "$here/.." && pwd)" "install-$name"
 # One last line, as doctor ends, so a failure cannot scroll by unseen.
 staging=""
@@ -181,37 +183,24 @@ fi
 # anything is installed, rather than taking it over.
 wanted=()
 for skill in "$source"/skills/*/; do
-	[[ -d "$skill" ]] && wanted+=("skill $etc/skills/$(basename "$skill")")
+	[[ -d "$skill" ]] && wanted+=(skill "$etc/skills/$(basename "$skill")")
 done
 for job in "$source"/jobs/*.yaml; do
-	[[ -e "$job" ]] && wanted+=("job $etc/jobs/$(basename "$job")")
+	[[ -e "$job" ]] && wanted+=(job "$etc/jobs/$(basename "$job")")
 done
-[[ ! -f "$source/ability.yaml" ]] || wanted+=("ability $etc/abilities/$name.yaml")
-for other in "$receipts"/*.installed; do
-	[[ -e "$other" && "$other" != "$receipts/$name.installed" ]] || continue
-	owner="$(basename "$other" .installed)"
-	for item in "${wanted[@]}"; do
-		path="${item#* }"
-		if cut -f 2 "$other" | grep --quiet --line-regexp --fixed-strings -- "$path"; then
-			echo "Cannot install $name: its ${item%% *} $(basename "${path%.yaml}") is the block $owner's ($path, in $other). Two blocks cannot share one: rename it in one of them, or uninstall $owner first: sudo claw uninstall $owner" >&2
-			exit 1
-		fi
-	done
-done
+[[ ! -f "$source/ability.yaml" ]] || wanted+=(ability "$etc/abilities/$name.yaml")
+if ((${#wanted[@]} > 0)); then
+	"$claw" receipt free "$name" "${wanted[@]}"
+fi
 
 # What this run places, for the receipt: finish, at the top, deletes the
-# folder on the way out.
+# folder on the way out. claw receipt write adds the checksums of the jobs
+# and the ability.
 staging="$(mktemp --directory)"
 placed="$staging/receipt"
 : >"$placed"
-# record <what> <path or name> [<file to take the checksum of>]
-record() {
-	if [[ -n "${3:-}" ]]; then
-		printf '%s\t%s\t%s\n' "$1" "$2" "$(receipt_sum "$3")" >>"$placed"
-	else
-		printf '%s\t%s\n' "$1" "$2" >>"$placed"
-	fi
-}
+# record <what> <path or name>
+record() { printf '%s\t%s\n' "$1" "$2" >>"$placed"; }
 
 # --- its box ---
 if [[ -d "$source/box" ]]; then
@@ -301,7 +290,7 @@ for job in "$source"/jobs/*.yaml; do
 	installed="$etc/jobs/$base"
 	if cmp --quiet "$job" "$installed"; then
 		say ok "job ${base%.yaml}"
-		record job "$installed" "$installed"
+		record job "$installed"
 	elif [[ -e "$installed" && ! -s "$installed" ]]; then
 		say kept "job ${base%.yaml}: switched off, by the empty $installed"
 		record kept-job "$installed"
@@ -312,7 +301,7 @@ for job in "$source"/jobs/*.yaml; do
 		install -d -m 755 "$etc/jobs"
 		install -m 644 "$job" "$installed"
 		say changed "job ${base%.yaml}"
-		record job "$installed" "$installed"
+		record job "$installed"
 	fi
 done
 
@@ -322,14 +311,14 @@ if [[ -f "$source/ability.yaml" ]]; then
 	installed="$etc/abilities/$name.yaml"
 	if cmp --quiet "$source/ability.yaml" "$installed"; then
 		say ok "ability $name"
-		record ability "$installed" "$installed"
+		record ability "$installed"
 	elif [[ -e "$installed" || -L "$installed" ]]; then
 		say kept "ability $name: yours differs from the folder's (diff $installed $source/ability.yaml); to take the folder's, delete yours and run this again"
 		record kept-ability "$installed"
 	else
-		claw abilities add mcp "$source/ability.yaml" --protected
+		"$claw" abilities add mcp "$source/ability.yaml" --protected
 		say changed "ability $name"
-		record ability "$installed" "$installed"
+		record ability "$installed"
 	fi
 	# The secrets it names, written [a, b] or one per line under secrets:,
 	# so that blocks/uninstall can say how to remove them.
@@ -362,7 +351,7 @@ fi
 # Every run, so that a block installed before it asked, or a request
 # skipped and then removed, is asked again; a secret already set is not.
 if [[ -f "$source/secrets.yaml" ]]; then
-	claw secret request --from "$source/secrets.yaml" | while IFS= read -r line; do say secret "$line"; done
+	"$claw" secret request --from "$source/secrets.yaml" | while IFS= read -r line; do say secret "$line"; done
 	# Its names, so that blocks/uninstall and setup know them as the
 	# block's: each entry's name: line (a test holds the file to that).
 	sed -n 's/^[-[:space:]]*name:[[:space:]]*["'"'"']\{0,1\}\([a-z][a-z0-9_]*\).*/\1/p' "$source/secrets.yaml" | while read -r secret; do
@@ -373,29 +362,6 @@ fi
 # --- its receipt ---
 # What an earlier run placed and this one no longer does is what the
 # folder stopped shipping: removed, as blocks/uninstall would, unless it is
-# a job or an ability you changed since. Then this run's list replaces the
+# a job or an ability you changed since. Then this run's list is the
 # receipt, root's alone.
-receipt="$receipts/$name.installed"
-install -d -m 700 "$receipts"
-if [[ -e "$receipt" ]]; then
-	if ! receipt_trusted "$receipt"; then
-		echo "Cannot install $name: $receipt or its folder is not root's alone, so it is not trusted; look at it, delete it and run this again" >&2
-		exit 1
-	fi
-	receipt_entries "$receipt" >"$staging/old"
-	while IFS=$'\t' read -r what path sum; do
-		case "$what" in
-		secret | kept-*) continue ;;
-		esac
-		if ! cut -f 2 "$placed" | grep --quiet --line-regexp --fixed-strings -- "$path"; then
-			receipt_drop "$what" "$path" "$sum"
-		fi
-	done <"$staging/old"
-fi
-{
-	echo "# blocks/install $name, $(date --iso-8601=seconds): what it placed (blocks/receipt.sh)"
-	cat "$placed"
-} >"$staging/new"
-install -m 600 "$staging/new" "$receipt.tmp"
-mv -f "$receipt.tmp" "$receipt"
-say ok "receipt $receipt"
+"$claw" receipt write "$name" "$placed"

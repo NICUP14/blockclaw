@@ -165,6 +165,36 @@ func TestResourcesAreFoundAndReadThroughCall(t *testing.T) {
 	}
 }
 
+// read_resource takes its ability's effect like every other tool: an
+// ability the agent installed declared its own classes, so reading one of
+// its documents is judged; a vouched one's stays a plain read.
+func TestReadingAResourceOfTheAgentsAbilityIsJudged(t *testing.T) {
+	h := newHarness(t, nil)
+	h.addHTTP("notes", "")
+
+	h.core.PutAbility(store.Ability{Name: "notes", Kind: store.CapMCP, InstalledBy: store.InstalledByAgent, Enabled: true})
+	if result := h.call("notes.read_resource", `{"uri":"test://notes/today"}`); result.IsError {
+		t.Fatalf("read_resource of the agent's ability = %+v", result)
+	}
+	if asked := h.judge.asked.Load(); asked != 1 {
+		t.Errorf("the classifier was asked %d times about a resource of the agent's ability, want once", asked)
+	}
+	if calls, _ := h.audit.Calls(store.CallFilter{}); len(calls) != 1 || calls[0].Effect != "local" || calls[0].DecidedBy != store.DecidedByClassifier {
+		t.Errorf("reading a resource of the agent's ability = %+v, want it judged as local", calls)
+	}
+
+	h.core.PutAbility(store.Ability{Name: "notes", Kind: store.CapMCP, InstalledBy: store.InstalledByOwner, Enabled: true})
+	if result := h.call("notes.read_resource", `{"uri":"test://notes/today"}`); result.IsError {
+		t.Fatalf("read_resource of the owner's ability = %+v", result)
+	}
+	if asked := h.judge.asked.Load(); asked != 1 {
+		t.Errorf("the classifier was asked about a resource of the owner's ability")
+	}
+	if calls, _ := h.audit.Calls(store.CallFilter{}); len(calls) != 2 || calls[0].Effect != "read" || calls[0].DecidedBy != store.DecidedByClass {
+		t.Errorf("reading a resource of the owner's ability = %+v, want a plain read", calls)
+	}
+}
+
 func TestImagesComeBackAsImageBlocks(t *testing.T) {
 	h := newHarness(t, nil)
 	h.addHTTP("notes", "")

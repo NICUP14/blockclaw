@@ -46,31 +46,6 @@ func TestAFileWithoutPricesNamesEveryUnpricedModel(t *testing.T) {
 	}
 }
 
-// Keys that moved to a module's own settings must not stop a file written
-// before from loading: the service would not start. They are named, with
-// where they went, and everything else in the file still counts.
-func TestAFileWithKeysThatMovedStillLoads(t *testing.T) {
-	cfg, err := Parse([]byte(prices + "notify:\n  result: false\n  job_report: when_relevant\n  digest: true\nassist:\n  tools: [memory.*]\n"))
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if cfg.Notify.Result {
-		t.Error("result: false was not read beside the keys that moved")
-	}
-	if len(cfg.Retired) != 2 || !strings.HasPrefix(cfg.Retired[0], "line 7: notify.job_report is no longer read here") ||
-		!strings.Contains(cfg.Retired[1], "/etc/claw/jobs/config.yaml (notify.digest)") {
-		t.Errorf("Retired = %q, want both keys named with their line and where they went", cfg.Retired)
-	}
-	if len(cfg.Assist.Tools) != 1 {
-		t.Errorf("assist.tools = %v, want the owner's list kept", cfg.Assist.Tools)
-	}
-
-	// A key that never existed is still a mistake.
-	if _, err := Parse([]byte("notify:\n  job_reports: true\n")); err == nil || !strings.Contains(err.Error(), "line 2: field job_reports not found") {
-		t.Errorf("an unknown key: err = %v, want it named with its line", err)
-	}
-}
-
 // An empty list is the owner's choice of no tools, not "unset".
 func TestAnEmptyToolListIsKept(t *testing.T) {
 	cfg, err := Parse([]byte(prices + "assist:\n  tools: []\n"))

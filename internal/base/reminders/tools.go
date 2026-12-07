@@ -20,11 +20,6 @@ import (
 const idProperty = `"id":{"type":"integer","minimum":1,"description":"The reminder's number, as list shows it"},` +
 	`"text":{"type":"string","description":"Or its text, or words of it, as list shows it"}`
 
-func object(properties string, required ...string) json.RawMessage {
-	names, _ := json.Marshal(required)
-	return json.RawMessage(`{"type":"object","properties":{` + properties + `},"required":` + string(names) + `,"additionalProperties":false}`)
-}
-
 // Name implements contract.Builtin.
 func (r *Reminders) Name() string { return Name }
 
@@ -39,21 +34,21 @@ func (r *Reminders) Tools() []contract.Tool {
 		{Name: "add", Effect: guard.Local,
 			Description: "Set a reminder. The answer repeats its time with its weekday. " +
 				"Setting the same reminder for the same time twice does nothing.",
-			Schema: object(`"text":{"type":"string","description":"What to remind of, as a short line the owner will read at that moment"},`+
+			Schema: toolcall.Object(`"text":{"type":"string","description":"What to remind of, as a short line the owner will read at that moment"},`+
 				`"why":{"type":"string","description":"Why the owner needs it, said with it: what it leads up to or is for, such as \"the dentist is at 11:00\" or \"the invoice is due on Friday\""},`+
 				`"at":{"type":"string","description":"When, in local time: 2026-12-04 09:00, or a date alone for the morning of that day"},`+
 				`"repeat":{"type":"string","enum":["daily","weekly","monthly","yearly"],"description":"Repeat it from then on"},`+
 				`"chat":{"type":"string","description":"The name of the chat to say it in; it is opened the first time. Defaults to Reminders"}`, "text", "why", "at")},
 		{Name: "list", Effect: guard.Read,
 			Description: "List the reminders due in the coming days, and those already said but not marked done.",
-			Schema:      object(`"days":{"type":"integer","minimum":1,"maximum":366,"description":"How many days ahead to look; defaults to the days every task is shown"}`)},
-		{Name: "done", Effect: guard.Local, Description: "Mark a reminder done.", Schema: object(idProperty)},
+			Schema:      toolcall.Object(`"days":{"type":"integer","minimum":1,"maximum":366,"description":"How many days ahead to look; defaults to the days every task is shown"}`)},
+		{Name: "done", Effect: guard.Local, Description: "Mark a reminder done.", Schema: toolcall.Object(idProperty)},
 		{Name: "snooze", Effect: guard.Local,
 			Description: "Move a reminder to later: by a number of minutes, or to a given time.",
-			Schema: object(idProperty + `,"minutes":{"type":"integer","minimum":1,"description":"How many minutes from now"},` +
+			Schema: toolcall.Object(idProperty + `,"minutes":{"type":"integer","minimum":1,"description":"How many minutes from now"},` +
 				`"until":{"type":"string","description":"Or a local time, such as 2026-12-05 09:00"}`)},
-		{Name: "cancel", Effect: guard.Local, Description: "Cancel a reminder that is no longer wanted.", Schema: object(idProperty)},
-		{Name: "reopen", Effect: guard.Local, Description: "Bring back a reminder that was marked done or cancelled.", Schema: object(idProperty)},
+		{Name: "cancel", Effect: guard.Local, Description: "Cancel a reminder that is no longer wanted.", Schema: toolcall.Object(idProperty)},
+		{Name: "reopen", Effect: guard.Local, Description: "Bring back a reminder that was marked done or cancelled.", Schema: toolcall.Object(idProperty)},
 	}
 }
 
@@ -89,17 +84,6 @@ func changed(text string, reverse ...contract.Call) contract.Result {
 	return result
 }
 
-// call writes down a call to one of this module's own tools.
-func call(tool string, args map[string]any) contract.Call {
-	encoded, _ := json.Marshal(args)
-	return contract.Call{Tool: Name + "." + tool, Args: encoded}
-}
-
-// problem reports a mistake the model can correct.
-func problem(format string, args ...any) (contract.Result, error) {
-	return contract.ErrorResult(fmt.Sprintf(format, args...)), nil
-}
-
 // defaultChat is the chat a reminder is said in when add names none.
 const defaultChat = "Reminders"
 
@@ -112,29 +96,29 @@ func (r *Reminders) add(ctx context.Context, raw json.RawMessage) (contract.Resu
 		Chat   string `json:"chat"`
 	}
 	if err := toolcall.Decode(raw, &args); err != nil {
-		return problem("%v", err)
+		return toolcall.Result("", toolcall.Problemf("%v", err))
 	}
 	text := textutil.Flatten(args.Text)
 	if !textutil.HasWords(text) {
-		return problem("text holds no words: say what to remind of")
+		return toolcall.Result("", toolcall.Problemf("text holds no words: say what to remind of"))
 	}
 	why := textutil.Flatten(args.Why)
 	if !textutil.HasWords(why) {
-		return problem("why holds no words: say why the owner needs this reminder, such as the appointment or deadline it leads up to")
+		return toolcall.Result("", toolcall.Problemf("why holds no words: say why the owner needs this reminder, such as the appointment or deadline it leads up to"))
 	}
 	if most := r.limits().TextChars; utf8.RuneCountInString(text) > most || utf8.RuneCountInString(why) > most {
-		return problem("text or why is longer than %d characters: each is one short line", most)
+		return toolcall.Result("", toolcall.Problemf("text or why is longer than %d characters: each is one short line", most))
 	}
 	at, err := r.parseTime(args.At)
 	if err != nil {
-		return problem("%v", err)
+		return toolcall.Result("", toolcall.Problemf("%v", err))
 	}
 	now := r.now()
 	if at.Before(now.Add(-time.Minute)) {
-		return problem("%s is in the past (it is now %s); give a time to come", r.format(at), r.format(now))
+		return toolcall.Result("", toolcall.Problemf("%s is in the past (it is now %s); give a time to come", r.format(at), r.format(now)))
 	}
 	if _, known := repeats[args.Repeat]; args.Repeat != "" && !known {
-		return problem("repeat %q must be daily, weekly, monthly or yearly", args.Repeat)
+		return toolcall.Result("", toolcall.Problemf("repeat %q must be daily, weekly, monthly or yearly", args.Repeat))
 	}
 	chat := strings.TrimSpace(args.Chat)
 	if chat == "" {
@@ -164,7 +148,7 @@ func (r *Reminders) add(ctx context.Context, raw json.RawMessage) (contract.Resu
 	if err != nil {
 		return contract.Result{}, err
 	}
-	return changed("Reminder set: "+r.describe(item), call("cancel", map[string]any{"id": id})), nil
+	return changed("Reminder set: "+r.describe(item), toolcall.Call(Name, "cancel", map[string]any{"id": id})), nil
 }
 
 func (r *Reminders) list(raw json.RawMessage) (string, error) {
@@ -282,7 +266,7 @@ func (r *Reminders) reopen(raw json.RawMessage) (contract.Result, error) {
 	if item.State == stateCancelled {
 		reverse = "cancel"
 	}
-	return changed("Reopened: "+r.describe(item), call(reverse, map[string]any{"id": item.ID})), nil
+	return changed("Reopened: "+r.describe(item), toolcall.Call(Name, reverse, map[string]any{"id": item.ID})), nil
 }
 
 func (r *Reminders) snooze(raw json.RawMessage) (contract.Result, error) {
@@ -293,7 +277,7 @@ func (r *Reminders) snooze(raw json.RawMessage) (contract.Result, error) {
 		Until   string `json:"until"`
 	}
 	if err := toolcall.Decode(raw, &args); err != nil {
-		return problem("%v", err)
+		return toolcall.Result("", toolcall.Problemf("%v", err))
 	}
 	item, refused, err := r.target(raw, statePending, stateSent)
 	if refused != nil || err != nil {
@@ -304,12 +288,12 @@ func (r *Reminders) snooze(raw json.RawMessage) (contract.Result, error) {
 	switch {
 	case args.Until != "":
 		if at, err = r.parseTime(args.Until); err != nil {
-			return problem("%v", err)
+			return toolcall.Result("", toolcall.Problemf("%v", err))
 		}
 	case args.Minutes > 0:
 		at = now.Add(time.Duration(args.Minutes) * time.Minute)
 	default:
-		return problem("say how long: minutes, or until a time")
+		return toolcall.Result("", toolcall.Problemf("say how long: minutes, or until a time"))
 	}
 	// A time that has passed is allowed: the reminder is then due at once.
 	// That is also how undoing a snooze puts a reminder back.
@@ -330,11 +314,11 @@ func (r *Reminders) snooze(raw json.RawMessage) (contract.Result, error) {
 func (r *Reminders) restoreCall(item reminder) contract.Call {
 	switch item.State {
 	case stateDone:
-		return call("done", map[string]any{"id": item.ID})
+		return toolcall.Call(Name, "done", map[string]any{"id": item.ID})
 	case stateCancelled:
-		return call("cancel", map[string]any{"id": item.ID})
+		return toolcall.Call(Name, "cancel", map[string]any{"id": item.ID})
 	}
-	return call("snooze", map[string]any{"id": item.ID, "until": r.machineTime(item.At)})
+	return toolcall.Call(Name, "snooze", map[string]any{"id": item.ID, "until": r.machineTime(item.At)})
 }
 
 func orEmpty(result *contract.Result) contract.Result {

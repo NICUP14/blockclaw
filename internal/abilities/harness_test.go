@@ -10,11 +10,13 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -255,7 +257,7 @@ func (f *fakeInstances) Address(context.Context, string) (string, error) { retur
 func (f *fakeInstances) Boxes(context.Context) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return sortedNames(f.existing), nil
+	return slices.Sorted(maps.Keys(f.existing)), nil
 }
 
 func (f *fakeInstances) Exec(_ context.Context, box string, request ExecRequest) (ExecOutput, error) {

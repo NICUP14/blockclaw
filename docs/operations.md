@@ -79,7 +79,7 @@ Commands that change the host need root. Claw never runs them for you: you type 
 | `claw doctor` | yes, for every check | Checks the host, then asks the kernel for its own health ([Doctor](#doctor)) |
 | `claw doctor --deep` | required | The same, then tries the services, the gateway, the secrets and every box's instance from the inside ([Verifying a host](#verifying-a-host)) |
 | `claw bootstrap` | required | Sets up the host; safe to run again ([Bootstrap](#bootstrap)) |
-| `claw bootstrap --update` | required | The same, and replaces shipped files that changed |
+| `claw bootstrap --update` | required | The same, and replaces shipped files that changed, and removes those this version no longer ships while unchanged ([What --update replaces](#what---update-replaces-and-what-it-never-does)) |
 | `claw bootstrap --force` | required | The same, and replaces every shipped file, yours included; each one replaced is kept as `<name>.before-force` ([--force](#--force-start-again-from-the-shipped-files)) |
 | `claw version` | no | Prints the version |
 | `claw abilities list` | yes | Everything installed: kind, status, source |
@@ -103,6 +103,8 @@ Commands that change the host need root. Claw never runs them for you: you type 
 | `claw install` | no | Lists the blocks there are to install |
 | `claw install <block> [args]` | required | Installs a block: runs the blocks' `install` script with the arguments unchanged, keeping its output and exit status. The package's `claw` runs those in `/usr/share/blockclaw/blocks`; a `bin/claw` built in a checkout, the checkout's `blocks/` |
 | `claw uninstall <block> [--dry-run] [--purge]` | required | Removes what the block's install placed: runs the blocks' `uninstall` script the same way ([Remove a block](#remove-a-block)) |
+| `claw bootstrap --remove [--dry-run]` | required | Removes Claw's own files from `/etc/claw` as bootstrap's receipt lists them, each while unchanged; yours stay ([Remove BlockClaw](#remove-blockclaw)) |
+| `claw receipt <command> <block> …` | required | A block's receipt: what `blocks/install` and `blocks/uninstall` run, not for you to type |
 | `claw <command> [<subcommand>] [args] [--name value]` | yes | A built-in module's command, carried out by the running kernel; the module reads its own words. Those that ship are below |
 | `claw issues` | yes | The open issues, as `/issues` shows them |
 | `claw issues export [--status open\|fixed\|ignored]` | yes | The issue log as markdown. Default: open and fixed |
@@ -245,8 +247,6 @@ How supervision climbs from retry to rebuild: [abilities.md: Supervision](abilit
 
 `false` under `notify` means the message comes silently, not that it is not sent. An urgent message always buzzes. A module's own messages, and the results of the tasks it starts, buzz as its own settings say: a job's report and the digest by `notify` in `/etc/claw/jobs/config.yaml` ([Module settings](#module-settings)), a reminder always. Claw talks to you through one chat channel: `channels` holds one entry, and it needs a token and at least one owner id.
 
-`notify.job_report` and `notify.digest` moved to `/etc/claw/jobs/config.yaml`. A `config.yaml` that still has them loads, and the kernel ignores them. `claw doctor` warns about each one and names its line. Move each line, with the same value, under `notify:` in `/etc/claw/jobs/config.yaml`, then delete it from `config.yaml`. If you never changed them, just delete them: the jobs module's defaults are the same (`when_relevant` and `true`).
-
 ### Features and the fast model's helpers
 
 | Key | Default | What it does |
@@ -333,6 +333,7 @@ The jobs Claw ships (the evening digest and the cleanup) are ordinary job files 
 | `/var/lib/claw/incus/` | claw, 700 | the Incus client's own settings | yes: made again | no |
 | `/var/lib/claw/secret-requests/` | claw, 700; each request the account that filed it: root (a block's installer, you) or claw (Claw) | the secrets asked for, one file each, until `sudo claw secret setup` sets them | yes: what was asked for is not asked any more | no |
 | `/var/lib/claw/blocks/<block>.installed` | **root**, folder 700, files 600 | `blocks/install`: its receipt, what it placed for the block; read by `blocks/uninstall` and `claw doctor` | yes: `sudo claw uninstall` then refuses until `sudo claw install <block>` writes it again | yes |
+| `/var/lib/claw/bootstrap/installed` | **root**, folder 700, file 600 | `claw bootstrap`: its receipt of Claw's own files in `/etc/claw`; read by `bootstrap --update` and `bootstrap --remove` | yes: the next bootstrap writes it again, and until then nothing is removed | yes |
 | `/home/claw/` | claw, 755 | the claw user's home: it holds the workspace and nothing else | no | yes |
 | `/home/claw/.claw/` | claw, 755, default ACL `user:claw:rwX` | the workspace; every instance reads it | no | yes |
 | `.claw/tasks/<id>/in`, `out` | claw | what you sent, and the results | `in`, `out`: no. Anything else in a finished task: yes | yes |
@@ -386,7 +387,7 @@ Each step prints `ok`, `changed`, `warn     <step>: <what>` (works, but not as i
 | `AppArmor profiles` | Installs `claw` and `claw-litellm` in complain mode and loads them. A profile already in place is **kept**, and loaded if it is not. Where AppArmor is off, they are put in place and not loaded |
 | `Incus` | Enables and starts `incus.socket` and `incus-user.socket`, each that is not, waits for Incus, runs `incus admin init --minimal` and waits again if there is no storage pool (Incus was never initialised; one that was is left as it is), creates the claw user's project `user-<uid>`, and sets `restricted.devices.disk=allow`, `restricted.devices.disk.paths=/home/claw,/etc/claw/skills,/var/lib/claw/skills`, `restricted.idmap.uid`, `restricted.idmap.gid`, `restricted.networks.access=incusbr-<uid>,claw-offline` and `restricted.devices.proxy=allow` (for the ports a box in `/etc/claw/boxes` exposes on `127.0.0.1`) |
 | `offline network` | When the distribution's AppArmor profile for dnsmasq is there (`/etc/apparmor.d/usr.sbin.dnsmasq`), adds what is missing of the rules that let it read Incus's network files to `/etc/apparmor.d/local/usr.sbin.dnsmasq` (your own lines there stay) and reloads the profile. Then creates the bridge `claw-offline` (`ipv4.nat=false`, `ipv6.address=none`, `raw.dnsmasq=no-resolv`) |
-| `firewall` | When ufw is active: lets `incusbr-<uid>` in and routed both ways, and DHCP only from `claw-offline`. Removes the rule earlier versions added that let `claw-offline` ask the host for names (port 53). Doctor reports either one when it is wrong |
+| `firewall` | When ufw is active: lets `incusbr-<uid>` in and routed both ways, and DHCP only from `claw-offline`. Doctor reports it when it is wrong |
 | `service units` | From a checkout: writes the three units to `/etc/systemd/system`, **overwriting** ones that differ. With the package they are in `/usr/lib/systemd/system`, the package manager's, and none is written; a unit in `/etc/systemd/system` that a checkout's bootstrap wrote (its first line is `# /etc/systemd/system/<name>`) is disabled and removed, since it would hide the package's, and one of yours of the same name is kept and named. Then enables them and starts `claw-offline-net`. It does not start `claw` or `claw-litellm` |
 | `model gateway secrets` | Writes `claw-litellm.service.d/credentials.conf`: one `LoadCredentialEncrypted=` line for each secret `litellm.yaml` names whose targets include `gateway` and that is switched on; restarts a running gateway if it changed |
 
@@ -404,11 +405,14 @@ sudo claw bootstrap --update
 | the guide's documents | added when missing | **replaced** when they differ |
 | `config.yaml`, `rules.yaml`, `litellm.yaml`, the kernel's `kernel/config.yaml`, each module's `<module>/config.yaml`, the shipped jobs in `jobs/` | added when missing | **never replaced**; `--update` names each one that differs (`kept /etc/claw/…: yours differs from the shipped one`) |
 | keys in the kernel's and the modules' settings that the new version no longer has | kept | **removed**, the rest of the file as it is; yours is kept as `config.yaml.before-update` |
+| a file or folder Claw shipped before and this version no longer does | kept, still listed in the receipt | **removed** while it is what bootstrap installed; one you changed is **kept** and named (`kept /etc/claw/…: this version no longer ships it, but yours differs …`) |
 | AppArmor profiles already in place | kept | **kept** |
 | service units | **replaced** when they differ | **replaced** when they differ |
 | the binary, the gateway's start script and its pin | replaced when they differ | replaced when they differ |
 
-A file you deleted comes back on the next run. A new version may bring new keys or rules in the shipped `config.yaml`, `rules.yaml` or `litellm.yaml`, a new setting in a module's file, or a better prompt in a shipped job. Compare yours with the repository's after an update:
+A file you deleted comes back on the next run.
+
+Bootstrap knows what is Claw's by its receipt ([reference.md: Receipts](reference.md#receipts)), `/var/lib/claw/bootstrap/installed` (root's, folder 700, file 600): each file it installed into `/etc/claw` with its checksum, and each folder it made there. Only what the receipt lists is ever removed, and only while it is unchanged. It never lists your `config.yaml`, `rules.yaml`, `litellm.yaml`, the settings files or the jobs, nor a file it found different and left alone, so none of those is removed; nor is anything you added (your own skills, a file in one of Claw's folders), a block's files, which have their own receipts, or a `.before-*` copy. A host bootstrapped before the receipt existed gets one at its next bootstrap; what an older version left there before that is not in it, and stays until you delete it. A new version may bring new keys or rules in the shipped `config.yaml`, `rules.yaml` or `litellm.yaml`, a new setting in a module's file, or a better prompt in a shipped job. Compare yours with the repository's after an update:
 
 ```sh
 diff /etc/claw/config.yaml etc/config.yaml
@@ -451,8 +455,6 @@ sudo claw bootstrap --force
 ```
 
 Replaces every shipped file that differs from the binary's, yours included: `config.yaml`, `rules.yaml`, `litellm.yaml`, the kernel's and the modules' settings, the shipped jobs (one you switched off is switched on again) and the AppArmor profiles (a replaced profile is loaded at once, in complain mode again). Each file it replaces is kept beside it as `<name>.before-force`, and a line names it. It never touches data, secrets, or files that do not ship with Claw (a block's jobs, your own prompts). Copy what you want back from the `.before-force` files, then restart Claw.
-
-The guide's `docs/` folder is Claw's own: every bootstrap deletes a document there that the binary no longer ships, so the agent never reads an outdated one.
 
 ### Changing a service unit
 
@@ -977,14 +979,22 @@ A job you delete from `/etc/claw/jobs` that has a built-in default of the same n
 
 ### Remove BlockClaw
 
-Remove each block first (`sudo claw uninstall <name>`). Then the package:
+Remove each block first (`sudo claw uninstall <name>`). Then Claw's own files in `/etc/claw`, and the package:
+
+```sh
+sudo systemctl stop claw
+sudo claw bootstrap --remove --dry-run   # what it would remove and keep
+sudo claw bootstrap --remove
+```
+
+`--remove` takes away what bootstrap's receipt lists: each prompt, skill, box and document Claw installed, while it is unchanged, and each folder it made, once empty. It keeps, and names, a file you changed. It never touches what the receipt does not list: your `config.yaml`, `rules.yaml`, `litellm.yaml`, settings files and jobs, your own skills, jobs and abilities, a block's files (it warns when a block is still installed), `/var/lib/claw`, `/home/claw` and the secrets. Without a receipt it refuses.
 
 ```sh
 sudo apt remove blockclaw           # Debian; apt purge also deletes the AppArmor profiles
 sudo pacman -R blockclaw            # Arch; a profile you changed is kept as <name>.pacsave
 ```
 
-It stops and disables the services and removes the binary, the units and `/usr/share/blockclaw`. It deletes nothing of yours: `/etc/claw`, `/var/lib/claw`, `/home/claw`, the secrets in `/etc/credstore.encrypted`, the gateway in `/usr/local/lib/claw`, the logs in `/var/log/blockclaw`, the `claw` user and Claw's Incus instances stay, so installing the package again picks up where it left off. To delete them too, carry on with the steps below from `sudo incus list`, leaving out what the package removed.
+It stops and disables the services and removes the binary, the units and `/usr/share/blockclaw`. It deletes nothing of yours: what is left in `/etc/claw`, `/var/lib/claw`, `/home/claw`, the secrets in `/etc/credstore.encrypted`, the gateway in `/usr/local/lib/claw`, the logs in `/var/log/blockclaw`, the `claw` user and Claw's Incus instances stay, so installing the package again picks up where it left off. To delete them too, carry on with the steps below from `sudo incus list`, leaving out what the package removed.
 
 From a checkout, or to delete everything:
 

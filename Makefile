@@ -55,7 +55,7 @@ debug: ## a report of what Claw did in the last HOURS (default 3; sudo, reads on
 lint: ## formatting and static checks
 	@test -z "$$(gofmt -l .)" || (echo "gofmt needed on:"; gofmt -l .; exit 1)
 	go vet ./...
-	bash -n tools/package/*.sh tools/package/scripts/*.sh tools/test/*.sh internal/abilities/*.sh tools/deploy/host-prep.sh tools/deploy/host-update.sh tools/deploy/litellm/run tools/log.sh tools/debug/debug-report.sh blocks/install blocks/uninstall blocks/receipt.sh boxes/*/recipe.sh blocks/*/box/recipe.sh blocks/*/install.sh etc/skills/retention/scripts/retention.sh etc/skills/claw-guide/templates/recipe.sh etc/skills/claw-guide/templates/block/box/recipe.sh etc/skills/claw-guide/templates/block/install.sh
+	bash -n tools/package/*.sh tools/package/scripts/*.sh tools/test/*.sh internal/abilities/*.sh tools/deploy/host-prep.sh tools/deploy/host-update.sh tools/deploy/litellm/run tools/log.sh tools/debug/debug-report.sh blocks/install blocks/uninstall boxes/*/recipe.sh blocks/*/box/recipe.sh blocks/*/install.sh etc/skills/retention/scripts/retention.sh etc/skills/claw-guide/templates/recipe.sh etc/skills/claw-guide/templates/block/box/recipe.sh etc/skills/claw-guide/templates/block/install.sh
 
 install: build ## set this host up from the freshly built binary (needs sudo)
 	sudo $(BINARY) bootstrap

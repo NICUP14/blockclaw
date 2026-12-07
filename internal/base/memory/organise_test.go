@@ -15,7 +15,6 @@ import (
 	"blockclaw/internal/contract"
 	"blockclaw/internal/guard"
 	"blockclaw/internal/provider"
-	"blockclaw/internal/store"
 	"time"
 )
 
@@ -481,73 +480,6 @@ func TestThePassAfterATaskIsBounded(t *testing.T) {
 	f.afterTask()
 	if p.asked() != 2 {
 		t.Errorf("a pass that changed nothing was repeated: %d questions", p.asked())
-	}
-}
-
-func TestOldNotesAreTakenOverWithEveryLineAndStamp(t *testing.T) {
-	f := newFixture(t)
-	f.Close()
-	f.Memory = nil
-	for _, suffix := range []string{"", "-wal", "-shm"} {
-		os.Remove(f.dbPath + suffix)
-	}
-	// The index of an earlier version, and its notes.
-	if db, err := store.Open(f.dbPath, migrations[:1]); err != nil {
-		t.Fatal(err)
-	} else {
-		db.Close()
-	}
-	global := "# Facts\n\n- Northwind's edge bander is an X200 <!-- fact; 2026-11-20; task 3 -->\n" +
-		"- Northwind's CNC router is an R12 <!-- fact; 2026-11-21; read in task 4 -->\n" +
-		"a line written by hand without a bullet\n---\n" +
-		"* The crew chats in Shop Floor <!-- fact; 2026-11-22; you -->\n"
-	f.writeFile("global", global)
-	f.writeFile("profile", "- The owner is Dan <!-- profile; 2026-11-01; you -->\n")
-	f.writeFile("preferences", "- Short answers <!-- preference; 2026-11-01; you -->\n")
-	f.writeFile("casa-penon", "- the permit number is 118/2026 <!-- fact; 2026-11-02; task 5 -->\n")
-	f.reopen()
-
-	if _, err := os.Stat(f.topicFile("global")); !os.IsNotExist(err) {
-		t.Errorf("global.md is still there: %v", err)
-	}
-	unsorted := f.rawFile(UnsortedTopic)
-	for _, line := range []string{
-		"- Northwind's edge bander is an X200 <!-- fact; 2026-11-20; task 3 -->",
-		"- Northwind's CNC router is an R12 <!-- fact; 2026-11-21; read in task 4 -->",
-		"- a line written by hand without a bullet",
-		"- The crew chats in Shop Floor <!-- fact; 2026-11-22; you -->",
-	} {
-		if !strings.Contains(unsorted, line+"\n") {
-			t.Errorf("unsorted.md lacks %q:\n%s", line, unsorted)
-		}
-	}
-	if !f.waiting(UnsortedTopic) {
-		t.Error("the lines taken over are not left for the first organise pass")
-	}
-	// The other notes are topics as they are.
-	if got, _ := f.Profile(); got != "- The owner is Dan" {
-		t.Errorf("Profile() = %q", got)
-	}
-	if got, _ := f.Preferences(); got != "- Short answers" {
-		t.Errorf("Preferences() = %q", got)
-	}
-	if got, _ := f.topicBody(Slug("Casa Peñón")); got != "- the permit number is 118/2026" {
-		t.Errorf("the chat's topic = %q", got)
-	}
-	if got := f.ok("", "search", args{"query": "router"}); !strings.Contains(got, "[unsorted]\n- Northwind's CNC router is an R12 (fact, 2026-11-21, read in task 4, from an e-mail, page or file)") {
-		t.Errorf("search after taking over = %q", got)
-	}
-	// "global" still names where those lines went.
-	if got := f.ok("", "read", args{"topic": "global"}); !strings.Contains(got, "(topic unsorted)") {
-		t.Errorf("read(global) = %q", got)
-	}
-
-	// A crash after unsorted was written but before global.md went: the
-	// next start doubles nothing.
-	f.writeFile("global", global)
-	f.reopen()
-	if got := f.rawFile(UnsortedTopic); got != unsorted {
-		t.Errorf("taking over again changed unsorted.md:\n%s\nwant\n%s", got, unsorted)
 	}
 }
 

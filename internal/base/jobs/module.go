@@ -93,9 +93,7 @@ func (j *Jobs) Health(context.Context) []string {
 		}
 	}
 	lines := []string{fmt.Sprintf("ok    jobs: %d scheduled", scheduled)}
-	if j.config != nil {
-		lines = append(lines, j.config.Health()...)
-	}
+	lines = append(lines, j.config.Health()...)
 	for _, problem := range problems {
 		lines = append(lines, "FAIL  job file "+problem.Error())
 	}

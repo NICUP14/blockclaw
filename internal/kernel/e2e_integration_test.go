@@ -111,7 +111,7 @@ func TestRealATaskWorksAcrossBoxesAndTheOwnersDecisionsHold(t *testing.T) {
 			return tool("files", mustJSON(map[string]string{"action": "write", "path": "state/" + e2eShell + "/.cfg/app.json", "content": "approved\n"}))
 		case strings.Contains(last, "was not allowed"):
 			return tool("report", `{"kind":"plan","text":"Write the planned file.\n1. share/e2e/planned.txt: the owner's note"}`)
-		case strings.Contains(last, "The owner allowed it. Wrote"), strings.Contains(last, "The owner approved your plan"):
+		case strings.Contains(last, "The owner approved it. Wrote"), strings.Contains(last, "The owner approved: your plan"):
 			return tool("shell", planned)
 		case strings.Contains(last, "marker-planned"):
 			planRan = last

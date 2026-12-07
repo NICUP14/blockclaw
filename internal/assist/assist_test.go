@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"blockclaw/internal/config"
+	"blockclaw/internal/guard"
 	"blockclaw/internal/provider"
 	"blockclaw/internal/store"
 )
@@ -92,6 +93,9 @@ func (f *fakeTools) CallAllowed(_ context.Context, call contract.Call) (contract
 		return result, nil
 	case "memory.search":
 		return contract.TextResult("[global] Ana's phone is 555 0101"), nil
+	case "jobs.delete":
+		// Only the owner decides a delete: blocked for them to answer.
+		return contract.Refused(`jobs.delete {"name":"cnc-offer"}`, guard.Verdict{Decider: guard.DeciderOwner, Reason: "Deleting or removing is the owner's decision, each time."}), nil
 	}
 	return contract.ErrorResult(call.Tool + " is not on the list"), nil
 }
@@ -380,5 +384,34 @@ func TestAReplyReachesThePassWithTheMessageItAnswers(t *testing.T) {
 	json.Unmarshal([]byte(model.requests[0].Messages[0].Text()), &shown)
 	if shown["message"] != words || shown["replying_to"] != replyingTo {
 		t.Errorf("shown = %v", shown)
+	}
+}
+
+// The pass never asks the owner: a call blocked for them to decide ends it
+// at once, with no answer, so a task takes the message and asks them. What
+// it changed before stays, noted with Undo, and an answer it gave in the
+// same step is dropped.
+func TestACallTheOwnerMustDecideHandsTheMessageToATask(t *testing.T) {
+	model := &script{answers: []provider.Response{
+		uses(
+			use("1", "call", `{"tool":"reminders.add","args":{"text":"Check the CNC offer","at":"2026-12-04 09:00"}}`),
+			use("2", "call", `{"tool":"jobs.delete","args":{"name":"cnc-offer"}}`),
+			use("3", "done", `{"answer":"Deleted the watch."}`),
+		),
+	}}
+	a, _ := newAssistant(t, model)
+	tools := &fakeTools{}
+	outcome, err := a.Message(context.Background(), tools, MessageInput{Message: "delete the CNC watch and remind me Friday", CanAnswer: true, Now: monday})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Answer != nil {
+		t.Errorf("the pass answered %q; a task must take the message", outcome.Answer.Text)
+	}
+	if outcome.Noted == nil || len(outcome.Reverse) != 1 || !strings.Contains(outcome.Noted.Text, "Reminder set") {
+		t.Errorf("what the pass changed before = %+v, want the reminder noted with Undo", outcome)
+	}
+	if len(model.requests) != 1 {
+		t.Errorf("the model was asked %d times, want the pass to end at the block", len(model.requests))
 	}
 }

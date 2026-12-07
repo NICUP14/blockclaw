@@ -30,11 +30,11 @@ class NotableNewTest(unittest.TestCase):
         self.story("new")
         self.assertEqual([row["title"] for row in store.notable_new(self.db, self.now)], ["new"])
 
-    def test_stories_come_oldest_first_with_their_sources(self):
-        self.story("first", score=0.5, feeds=(1, 1, 2))
-        self.story("second", score=0.9)
+    def test_stories_come_newest_first_with_their_sources(self):
+        self.story("first", score=0.9, feeds=(1, 1, 2))
+        self.story("second", score=0.5)
         rows = store.notable_new(self.db, self.now)
-        self.assertEqual([(row["title"], row["sources"]) for row in rows], [("first", 2), ("second", 0)])
+        self.assertEqual([(row["title"], row["sources"]) for row in rows], [("second", 0), ("first", 2)])
 
 
 if __name__ == "__main__":

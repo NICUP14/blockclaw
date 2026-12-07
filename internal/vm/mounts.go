@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -201,7 +202,7 @@ func ours(name string) bool {
 func (m *Manager) changes(found instance, spec Spec) [][]string {
 	wanted := m.devices(spec)
 	var changes [][]string
-	for _, name := range sortedKeys(found.ExpandedDevices) {
+	for _, name := range slices.Sorted(maps.Keys(found.ExpandedDevices)) {
 		if !ours(name) {
 			continue
 		}

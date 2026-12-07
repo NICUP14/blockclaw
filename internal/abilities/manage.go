@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -287,7 +289,7 @@ func (s *Service) remove(ctx context.Context, name string) (string, error) {
 	s.Refresh(true)
 
 	done := fmt.Sprintf("Removed %s %s.", info.Kind, name)
-	for _, box := range sortedNames(rebuild) {
+	for _, box := range slices.Sorted(maps.Keys(rebuild)) {
 		if _, still := s.box(box); !still {
 			if err := s.dropBox(ctx, box); err != nil {
 				return done, fmt.Errorf("%s removed, but deleting the now empty %s box failed: %w", name, box, err)
@@ -584,7 +586,7 @@ func (b *abilityBackup) restore(ctx context.Context, s *Service) error {
 		}
 	}
 	s.Refresh(true)
-	for _, box := range sortedNames(boxes) {
+	for _, box := range slices.Sorted(maps.Keys(boxes)) {
 		if err := s.Rebuild(ctx, box, false); err != nil {
 			return err
 		}

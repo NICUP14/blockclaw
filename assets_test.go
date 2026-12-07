@@ -89,11 +89,29 @@ func TestShippedPolicyAndPromptsLoad(t *testing.T) {
 	if rules.DefaultEffect != guard.External {
 		t.Errorf("default_effect = %s; an undeclared tool must count as external", rules.DefaultEffect)
 	}
-	// Deleting or removing outside the box is the owner's decision, each
-	// time, without any model.
-	for _, tool := range []string{"drive.delete_file", "drive.remove_folder"} {
-		if rule := rules.Match(guard.Action{Tool: tool, Effect: guard.External}); rule == nil || rule.Verdict != guard.RuleAsk {
-			t.Errorf("%s is not left to the owner by a rule: %+v", tool, rule)
+	// Deleting or removing is the owner's decision, each time, without any
+	// model: outside the box, and Claw's own things alike (a job, a library
+	// document).
+	for _, action := range []guard.Action{{Tool: "drive.delete_file", Effect: guard.External}, {Tool: "drive.remove_folder", Effect: guard.External},
+		{Tool: "jobs.delete", Effect: guard.Local}, {Tool: "library.remove", Effect: guard.Local}} {
+		if rule := rules.Match(action); rule == nil || rule.Verdict != guard.RuleAsk {
+			t.Errorf("%s (%s) is not left to the owner by a rule: %+v", action.Tool, action.Effect, rule)
+		}
+	}
+	// A tool Claw installed counts as external when its name says it
+	// sends, posts, pays, publishes, submits, deletes or removes: the
+	// shipped rules alone say so, and give every name the class the
+	// guard's own list of such words gave before rules.yaml took it over.
+	for tool, want := range map[string]guard.Effect{
+		"post_message": guard.External, "create_post": guard.External, "pay_invoice": guard.External,
+		"payment_status": guard.External, "publish_page": guard.External, "submit_form": guard.External,
+		"send_mail": guard.External, "delete_file": guard.External, "remove_folder": guard.External,
+		"list_items": guard.Local, "get_weather": guard.Local,
+	} {
+		for _, declared := range []guard.Effect{guard.Read, guard.Local} {
+			if got := rules.Unvouched("joinery", tool, declared); got != want {
+				t.Errorf("Unvouched(joinery.%s, %s) = %s, want %s", tool, declared, got, want)
+			}
 		}
 	}
 	// Opening an address is checked; reading what is open is not.
@@ -180,7 +198,7 @@ func TestShippedPolicyAndPromptsLoad(t *testing.T) {
 	// The classifier is told what it gets, in the names the code uses.
 	classifier := string(read(t, "etc/prompts/classifier.md"))
 	for _, field := range []string{"`messages`", "`answers`", "`approvals`", "`asked`", "`reply`", "`agent_words`", "`blocked_calls`", "`action`",
-		"`cites`", "`quote`", "The call: ", "The plan: ", "The question: ", "Request <n> of the plan", "Request <n> of the question"} {
+		"`cites`", "`quote`", "(asked in: ", "The call: ", "The plan: ", "Request <n>: ", "Everything the question asks"} {
 		if !strings.Contains(classifier, field) {
 			t.Errorf("the classifier prompt does not mention %q", field)
 		}

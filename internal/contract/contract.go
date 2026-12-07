@@ -85,8 +85,8 @@ type Blocked struct {
 	// core tool), and About is its one-line description, so the owner
 	// reads what the action does as well as how it was called.
 	Tool, About string
-	// OwnerOnly marks a call only the owner decides (guard.RuleAsk): it
-	// is asked about at once, on its own.
+	// OwnerOnly marks a call only the owner decides (guard.DeciderOwner,
+	// guard.Verdict.OwnerOnly): it is asked about at once, on its own.
 	OwnerOnly bool
 }
 
@@ -114,12 +114,13 @@ func Refused(quoted string, verdict guard.Verdict) Result {
 const notAskable = "The owner is not asked about this block."
 
 // BlockResult is the result of a blocked action, with the message the
-// agent reads. A block the owner's words can lift is marked, so the task
-// asks them, quoting the action; any other says it will not be asked.
+// agent reads. A block the owner's words can lift, the owner's or the
+// classifier's (guard.Verdict.Askable), is marked, so the task asks them,
+// quoting the action; a refusal says they will not be asked.
 // The classifier's note, when it wrote one, is kept for the task's model
 // (WithNote).
 func BlockResult(message, quoted string, verdict guard.Verdict) Result {
-	if !verdict.Askable {
+	if !verdict.Askable() {
 		if !strings.HasSuffix(message, ".") {
 			message += "."
 		}
@@ -128,7 +129,7 @@ func BlockResult(message, quoted string, verdict guard.Verdict) Result {
 		return result
 	}
 	result := ErrorResult(message)
-	result.Blocked = &Blocked{Action: quoted, Reason: verdict.Reason, OwnerOnly: verdict.OwnerOnly}
+	result.Blocked = &Blocked{Action: quoted, Reason: verdict.Reason, OwnerOnly: verdict.OwnerOnly()}
 	result.Note = strings.TrimSpace(verdict.Note)
 	return result
 }

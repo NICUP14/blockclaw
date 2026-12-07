@@ -551,12 +551,8 @@ func TestDoctorFailsWhileALoopPromptIsMissing(t *testing.T) {
 	}
 }
 
-func TestBootstrapInstallsTheDocsIntoTheGuideSkillDropsRetiredOnesAndUpdateRefreshesThem(t *testing.T) {
+func TestBootstrapInstallsTheDocsIntoTheGuideSkillAndUpdateRefreshesThem(t *testing.T) {
 	m := newMachine(t)
-	// An older bootstrap put README.md in docs/, and shipped a document
-	// this binary no longer does.
-	m.write("/etc/claw/skills/claw-guide/docs/README.md", "# Claw v0\n")
-	m.write("/etc/claw/skills/claw-guide/docs/retired.md", "# Retired\n")
 	m.write("/etc/claw/skills/claw-guide/notes.txt", "not a shipped document\n")
 	if err := m.bootstrap(t, BootstrapOptions{}); err != nil {
 		t.Fatal(err)
@@ -569,11 +565,6 @@ func TestBootstrapInstallsTheDocsIntoTheGuideSkillDropsRetiredOnesAndUpdateRefre
 		}
 		if owner := m.owners[filepath.Join(m.root, guide+file)]; owner != [2]int{0, 0} {
 			t.Errorf("%s belongs to %v, want root", file, owner)
-		}
-	}
-	for _, gone := range []string{"docs/README.md", "docs/retired.md"} {
-		if _, err := os.Stat(filepath.Join(m.root, guide+gone)); err == nil {
-			t.Errorf("%s, which the binary no longer ships, is still there", gone)
 		}
 	}
 	if m.read(t, guide+"notes.txt") == "" {
@@ -1073,21 +1064,6 @@ func TestDoctorNamesAFeatureClawDoesNotHave(t *testing.T) {
 	}
 }
 
-// A key that moved out of config.yaml is a warning with its line and its
-// new place, not a failure: the file still loads.
-func TestDoctorWarnsAboutAKeyThatMoved(t *testing.T) {
-	m := newMachine(t)
-	if err := m.bootstrap(t, BootstrapOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	m.write("/etc/claw/config.yaml", "notify:\n  result: true\n  job_report: when_relevant\n"+prices)
-	report := m.host.Doctor(context.Background()).String()
-	if !strings.Contains(report, "warn  config.yaml: line 3: notify.job_report is no longer read here: it moved to the jobs module's settings, /etc/claw/jobs/config.yaml") ||
-		strings.Contains(report, "FAIL  config.yaml") {
-		t.Errorf("the report does not warn about the moved key:\n%s", report)
-	}
-}
-
 func TestDoctorWarnsAboutShippedRulesMissingFromTheOwnersRules(t *testing.T) {
 	m := newMachine(t)
 	files := shipped()
@@ -1481,28 +1457,15 @@ func TestDoctorWithoutRootSkipsWhatOnlyRootCanSee(t *testing.T) {
 	}
 }
 
-// An earlier version let the offline bridge ask the host for names through
-// ufw. Bootstrap removes that rule, and doctor reports it while it is there.
-func TestBootstrapRemovesTheOldNameRuleOfTheOfflineBridge(t *testing.T) {
+// With ufw active, doctor finds the firewall right when it lets the
+// online bridge through.
+func TestDoctorFindsUfwLettingTheOnlineBridgeThrough(t *testing.T) {
 	m := newMachine(t)
 	m.ufwActive = true
-	m.ufwRules = []string{
-		"Anywhere on incusbr-961       ALLOW       Anywhere",
-		"53 on claw-offline         ALLOW       Anywhere",
-		"53 (v6) on claw-offline    ALLOW       Anywhere (v6)",
-	}
+	m.ufwRules = []string{"Anywhere on incusbr-961       ALLOW       Anywhere"}
 	if err := m.bootstrap(t, BootstrapOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if ran := strings.Join(m.commands, "\n"); !strings.Contains(ran, "ufw delete allow in on claw-offline to any port 53") {
-		t.Errorf("the old rule was not removed:\n%s", ran)
-	}
-	// The fake keeps listing it, as if the removal had not happened.
-	if report := m.host.Doctor(context.Background()).String(); !strings.Contains(report, "FAIL  firewall: ufw still lets claw-offline") {
-		t.Errorf("doctor did not report the old rule:\n%s", report)
-	}
-
-	m.ufwRules = m.ufwRules[:1]
 	if report := m.host.Doctor(context.Background()).String(); !strings.Contains(report, "ok    firewall: ufw lets incusbr-961 through") {
 		t.Errorf("doctor did not find the firewall right:\n%s", report)
 	}

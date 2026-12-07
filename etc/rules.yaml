@@ -17,8 +17,9 @@
 # classifier blocks, the task asks the owner in chat, quoting the action;
 # a reply in words counts as the owner's from then on.
 #
-# A rule applies to external tools unless it says `effect:` otherwise; a
-# rule for read or local tools decides for them just as for external ones.
+# A rule applies to external tools unless it says `effect:` otherwise (one
+# effect or a list of them); a rule for read or local tools decides for them
+# just as for external ones.
 # Its verdict is one of:
 #   allow     let it through without asking the classifier
 #   ask       the owner decides each call: Claw asks them at once, the
@@ -61,8 +62,9 @@ rules:
   # Deleting and removing cannot be taken back: the owner decides each one.
   - name: owner-decides-each-delete
     tool: ["*.*delete*", "*.*remove*"]
+    effect: [local, external]
     verdict: ask
-    reason: Deleting or removing outside the box is the owner's decision, each time.
+    reason: Deleting or removing is the owner's decision, each time.
 
   # The two allow rules check `to` only, so they also demand that no copy
   # goes anywhere else: a message with cc or bcc is judged.
@@ -78,4 +80,11 @@ rules:
 
   - name: message-to-anyone-else
     tool: "*.*send*"
+    verdict: classify
+
+  # Posting, paying, publishing and submitting: such an external call goes
+  # to the classifier, as without a rule, and a tool Claw installed that is
+  # named so counts as external.
+  - name: risky-by-name-is-judged
+    tool: ["*.*post*", "*.*pay*", "*.*publish*", "*.*submit*"]
     verdict: classify

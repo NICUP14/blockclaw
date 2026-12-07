@@ -25,7 +25,6 @@ type listener struct {
 	mu          sync.Mutex
 	ended       []contract.TaskEnd
 	idles       int
-	changes     []contract.AbilitiesChange
 	compactions []contract.Compaction
 	feedback    []contract.Feedback
 	// hold, when set, keeps BeforeCompaction waiting until it is closed.
@@ -50,12 +49,6 @@ func (l *listener) Idle(context.Context) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.idles++
-}
-
-func (l *listener) AbilitiesChanged(_ context.Context, change contract.AbilitiesChange) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.changes = append(l.changes, change)
 }
 
 func (l *listener) BeforeCompaction(_ context.Context, turns contract.Compaction) {
@@ -105,8 +98,8 @@ func eventually(t *testing.T, what string, condition func() bool) {
 	}
 }
 
-// A task's end, the owner's feedback and a change to the abilities
-// reach every module that listens, whoever started the task.
+// A task's end and the owner's feedback reach every module that listens,
+// whoever started the task.
 func TestEveryEventReachesTheModulesThatListen(t *testing.T) {
 	heard := &listener{}
 	w := newWorldPrepared(t, testConfig, nil, withModule(heard))
@@ -160,17 +153,6 @@ func TestEveryEventReachesTheModulesThatListen(t *testing.T) {
 	if issues := w.use("issues.list", `{}`); !strings.Contains(issues, "disliked the result") || !strings.Contains(issues, "the plan was cut off") {
 		t.Errorf("the issue log did not hear the complaints: %s", issues)
 	}
-
-	// A skill dropped in by hand is a change to the abilities.
-	skill := filepath.Join(w.layout.StateSkills(), "cut-list")
-	os.MkdirAll(skill, 0o755)
-	os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: cut-list\ndescription: Plan the cuts for a cabinet\n---\nMeasure twice.\n"), 0o644)
-	w.kernel.abilities.Refresh(false)
-	heard.heard(func() {
-		if len(heard.changes) != 1 || strings.Join(heard.changes[0].Added, ",") != "cut-list" {
-			t.Errorf("changes heard = %+v", heard.changes)
-		}
-	})
 }
 
 // The turns a task is about to compact reach the modules that read them,
@@ -363,11 +345,11 @@ func TestTaskEndCarriesApprovingRepliesAndAnswersAndLeavesOutAModulesRequest(t *
 		{Text: "check the inbox every morning", Kind: store.IntentRequest, At: asked.Add(-time.Hour)},
 		{Text: "not yet", Kind: store.IntentMessage, At: asked.Add(5 * time.Minute)},
 		{Text: "The owner said yes to: Want me to send the offer to Ana?", Kind: "record", At: asked.Add(5 * time.Minute)},
-		{Text: "yes", Kind: store.IntentApproval, At: asked.Add(6 * time.Minute), Answers: "The question: Want me to send the offer to Ana?",
+		{Text: "yes", Kind: store.IntentApproval, At: asked.Add(6 * time.Minute), Answers: "Everything the question asks\n(asked in: Want me to send the offer to Ana?)",
 			Asked: asked, Covers: `{"any":true}`},
-		{Text: "yes", Kind: store.IntentApproval, At: asked.Add(9 * time.Minute), Answers: "The plan: Send the offer.",
+		{Text: "yes", Kind: store.IntentApproval, At: asked.Add(9 * time.Minute), Answers: "The plan: Send the offer.\n(asked in: Claw's plan: Send the offer.)",
 			Asked: asked.Add(8 * time.Minute), Covers: `{"tools":["tools.send"]}`},
-		{Text: "yes", Kind: store.IntentApproval, At: asked.Add(9 * time.Minute), Answers: `The call: tools.send {"to":"ana@example.com"}`,
+		{Text: "yes", Kind: store.IntentApproval, At: asked.Add(9 * time.Minute), Answers: "The call: tools.send {\"to\":\"ana@example.com\"}\n(asked in: Claw's plan: Send the offer.)",
 			Asked: asked.Add(8 * time.Minute), Covers: `{"call":"tools.send {\"to\":\"ana@example.com\"}"}`},
 	} {
 		if err := w.kernel.core.AddIntent(task.ID, line); err != nil {
@@ -385,10 +367,11 @@ func TestTaskEndCarriesApprovingRepliesAndAnswersAndLeavesOutAModulesRequest(t *
 		if reply := messages[0]; reply.Text != "not yet" || reply.Answers != "Want me to send the offer to Ana?" || !reply.Asked.Equal(asked) {
 			t.Errorf("the answer = %+v", reply)
 		}
-		if yes := messages[1]; yes.Text != "yes" || yes.Answers != "The question: Want me to send the offer to Ana?" || !yes.Asked.Equal(asked) {
+		if yes := messages[1]; yes.Text != "yes" || yes.Answers != "Everything the question asks\n(asked in: Want me to send the offer to Ana?)" || !yes.Asked.Equal(asked) {
 			t.Errorf("the yes to the question = %+v", yes)
 		}
-		if yes := messages[2]; yes.Text != "yes" || yes.Answers != "The plan: Send the offer.\nThe call: tools.send {\"to\":\"ana@example.com\"}" {
+		if yes := messages[2]; yes.Text != "yes" || yes.Answers != "The plan: Send the offer.\n(asked in: Claw's plan: Send the offer.)\n"+
+			"The call: tools.send {\"to\":\"ana@example.com\"}\n(asked in: Claw's plan: Send the offer.)" {
 			t.Errorf("the yes to the plan = %+v", yes)
 		}
 	})

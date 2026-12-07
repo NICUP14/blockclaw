@@ -4,8 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
-	"sort"
+	"slices"
 	"time"
 
 	"blockclaw/internal/chat"
@@ -52,12 +53,7 @@ func (h *moduleHost) Feedback(ctx context.Context, feedback contract.Feedback) [
 }
 
 func (h *moduleHost) Roles() []string {
-	roles := make([]string, 0, len(h.kernel.config.Roles))
-	for role := range h.kernel.config.Roles {
-		roles = append(roles, role)
-	}
-	sort.Strings(roles)
-	return roles
+	return slices.Sorted(maps.Keys(h.kernel.config.Roles))
 }
 
 // Post sends a message to the owner, in the named chat it names (or
@@ -91,7 +87,7 @@ func (h *moduleHost) StartTask(ctx context.Context, task contract.TaskRequest) (
 	}
 	queued, err := k.engine.Submit(ctx, loop.Submission{
 		Chat: chat, Text: task.Goal, Module: h.name, Label: task.Label, Intent: task.Intent,
-		Role: task.Role, ReadOnly: task.ReadOnly, Level: task.Level,
+		Role: task.Role, ReadOnly: task.ReadOnly, Level: task.Level, Ran: task.Ran,
 	})
 	return queued.ID, err
 }

@@ -14,6 +14,7 @@ import (
 
 	"blockclaw/internal/guard"
 	"blockclaw/internal/paths"
+	"blockclaw/internal/settings"
 )
 
 // fixture is a library in a temporary workspace.
@@ -46,9 +47,9 @@ func (f *fixture) reopen() {
 	if f.Library != nil {
 		f.Close()
 	}
-	l, err := Open(f.layout.Home, filepath.Join(f.layout.Home, "library"), f.private)
+	l, err := openWith(f.layout.Home, filepath.Join(f.layout.Home, "library"), f.private, settings.Open("", Defaults(), nil))
 	if err != nil {
-		f.t.Fatalf("Open: %v", err)
+		f.t.Fatalf("openWith: %v", err)
 	}
 	f.Library = l
 }
@@ -516,10 +517,9 @@ func TestExcerpt(t *testing.T) {
 	}
 }
 
-// A library kept before library.db existed had its documents in the
-// folder and an index that held nothing else. Opening it keeps every
-// document and deletes the old index, and needs nothing from the owner.
-func TestOpeningAnOldLibraryKeepsEveryDocumentAndDropsTheOldIndex(t *testing.T) {
+// A library whose documents are in the folder but not in library.db keeps
+// every one when it opens, and needs nothing from the owner.
+func TestOpeningALibraryWithoutItsRecordKeepsEveryDocument(t *testing.T) {
 	layout := paths.Under(t.TempDir())
 	library := filepath.Join(layout.Home, "library")
 	private := layout.ModuleDir("library")
@@ -531,7 +531,6 @@ func TestOpeningAnOldLibraryKeepsEveryDocumentAndDropsTheOldIndex(t *testing.T) 
 	os.WriteFile(filepath.Join(library, "autorizacion.md"), []byte(permit), 0o644)
 	os.WriteFile(filepath.Join(library, "scan.pdf"), []byte("%PDF\x00"), 0o644)
 	os.WriteFile(filepath.Join(library, "scan.pdf.md"), []byte("# Informe de bomberos\nSeguridad contra incendios."), 0o644)
-	os.WriteFile(filepath.Join(private, "index.db"), []byte("the old index"), 0o600)
 
 	f := &fixture{t: t, layout: layout, private: private,
 		ctx: guard.WithOrigin(context.Background(), guard.Origin{TaskID: 1})}
@@ -547,10 +546,6 @@ func TestOpeningAnOldLibraryKeepsEveryDocumentAndDropsTheOldIndex(t *testing.T) 
 			t.Errorf("search %q after opening = %+v", query, result)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(private, "index.db")); !os.IsNotExist(err) {
-		t.Errorf("the old index is still there: %v", err)
-	}
-
 }
 
 func TestLibraryAddAndRemoveCanBeUndone(t *testing.T) {
@@ -609,7 +604,7 @@ func TestRemovedDocumentsAreKeptForAWhile(t *testing.T) {
 	}
 	f.Close()
 	f.Library = nil
-	l, err := Open(f.layout.Home, filepath.Join(f.layout.Home, "library"), f.private)
+	l, err := openWith(f.layout.Home, filepath.Join(f.layout.Home, "library"), f.private, settings.Open("", Defaults(), nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -617,7 +612,7 @@ func TestRemovedDocumentsAreKeptForAWhile(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.private, ".undo", id)); err != nil {
 		t.Errorf("a fresh removal was pruned: %v", err)
 	}
-	l, err = Open(f.layout.Home, filepath.Join(f.layout.Home, "library"), f.private)
+	l, err = openWith(f.layout.Home, filepath.Join(f.layout.Home, "library"), f.private, settings.Open("", Defaults(), nil))
 	if err != nil {
 		t.Fatal(err)
 	}

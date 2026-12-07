@@ -8,6 +8,7 @@ import (
 
 	"blockclaw/internal/guard"
 	"blockclaw/internal/secrets"
+	"blockclaw/internal/store"
 )
 
 func siteHarness(t *testing.T, list ...secrets.Secret) (*harness, *serverState) {
@@ -92,7 +93,7 @@ func TestAWorkerCanNeverFillASecret(t *testing.T) {
 	if state.calls.Load() != 0 || h.judge.asked.Load() != 0 {
 		t.Error("a worker's call with a secret went further than the refusal")
 	}
-	if len(h.uses) != 1 || h.uses[0].Allowed || h.uses[0].By != secrets.ByLead {
+	if len(h.uses) != 1 || h.uses[0].Allowed || h.uses[0].By != store.DecidedByLead {
 		t.Errorf("uses = %+v", h.uses)
 	}
 }

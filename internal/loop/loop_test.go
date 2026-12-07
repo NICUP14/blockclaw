@@ -1407,6 +1407,7 @@ func approvedPlan(origin guard.Origin, action guard.Action) bool {
 	target := strings.TrimPrefix(args.Cmd, "rm ")
 	return slices.ContainsFunc(origin.Approvals, func(approval guard.Approval) bool {
 		plan, found := strings.CutPrefix(approval.Asked, "The plan: ")
+		plan, _, _ = strings.Cut(plan, "\n(asked in: ")
 		return found && strings.Contains(plan, target) && approval.Covers.Covers(action.Tool, action.Quoted)
 	})
 }
@@ -1433,13 +1434,13 @@ func TestABlockIsAskedAboutAsThePlanAndAYesCoversThePlansSteps(t *testing.T) {
 			return use(toolReport, planThree)
 		case strings.Contains(last, "was not allowed"):
 			return use(toolReport, planOneTwo)
-		case strings.Contains(last, "The owner approved your plan"):
+		case strings.Contains(last, "The owner approved: your plan"):
 			return use(toolShell, shellOne)
 		case strings.Contains(last, "ran rm old/one"):
 			return use(toolShell, shellTwo)
 		case strings.Contains(last, "ran rm old/two"):
 			return use(toolShell, `{"cmd":"rm old/three"}`)
-		case strings.Contains(last, "The owner said no to your plan"):
+		case strings.Contains(last, "The owner said no. Nothing asked about was done."):
 			return say("Removed old/one and old/two; old/three was not allowed.")
 		}
 		return say("unexpected turn: " + last)
@@ -1485,8 +1486,9 @@ func TestABlockIsAskedAboutAsThePlanAndAYesCoversThePlansSteps(t *testing.T) {
 		t.Errorf("ran %q, want the plan's two steps alone", ran)
 	}
 	approved := []string{
-		"The plan: Remove the two folders left over from the old build.\n1. old/one: left over from the old build\n2. old/two: left over too",
-		`The call: shell {"box":"default","cmd":"rm old/one"}`,
+		"The plan: Remove the two folders left over from the old build.\n1. old/one: left over from the old build\n2. old/two: left over too" +
+			"\n(asked in: Claw's plan: Remove the two folders left over from the old build.)",
+		`The call: shell {"box":"default","cmd":"rm old/one"}` + "\n(asked in: Claw's plan: Remove the two folders left over from the old build.)",
 	}
 	if shown := asked(f.ownerWords(task.ID).Approvals); !slices.Equal(shown, approved) {
 		t.Errorf("approved %q, want %q: the changed plan was not approved", shown, approved)
@@ -1503,7 +1505,7 @@ func TestACallMadeAgainWithoutAPlanIsAskedAboutOnItsOwn(t *testing.T) {
 		case call.turns() == 0:
 			return use(toolReport, `{"kind":"plan","text":"Tidy up."}`)
 		case strings.Contains(last, "No blocked call waits for a plan"), strings.Contains(last, "was not allowed"),
-			strings.Contains(last, "The owner allowed shell"):
+			strings.Contains(last, "The owner approved: shell"):
 			return use(toolShell, shellOne)
 		}
 		return say("Removed old/one.")
@@ -1538,7 +1540,7 @@ func TestABlockedActionWithNoReplyEndsTheTaskWithoutIt(t *testing.T) {
 		case strings.Contains(call.last(), "was not allowed"):
 			return use(toolReport, `{"kind":"plan","text":"Delete the old folder."}`)
 		}
-		if strings.Contains(call.last(), "did not answer") && strings.Contains(call.last(), "Nothing blocked was done") {
+		if call.last() == "The owner did not answer. Nothing asked about was done." {
 			return say("I did not delete the old folder: you did not answer.")
 		}
 		return say("unexpected turn: " + call.last())
@@ -1570,7 +1572,7 @@ func TestACallTheOwnerSaidNoOrNothingToIsRefusedAtOnceAfter(t *testing.T) {
 				switch last := call.last(); {
 				case call.turns() == 0:
 					return use(toolShell, shellOne)
-				case strings.Contains(last, "Nothing blocked was done"):
+				case strings.Contains(last, "Nothing asked about was done"):
 					return use(toolShell, shellOne)
 				case strings.Contains(last, "was not allowed"):
 					return use(toolReport, `{"kind":"plan","text":"Remove old/one."}`)
@@ -1869,7 +1871,7 @@ func TestAYesToAQuestionAcceptsWhatItOffered(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.await(task.ID, store.TaskDone)
-	want := []guard.Approval{{Asked: "The question: Want me to send the offer to Ana?", Reply: "yes", Covers: guard.Cover{Any: true}}}
+	want := []guard.Approval{{Asked: "Everything the question asks\n(asked in: Want me to send the offer to Ana?)", Reply: "yes", Covers: guard.Cover{Any: true}}}
 	if approvals := f.ownerWords(task.ID).Approvals; !reflect.DeepEqual(approvals, want) {
 		t.Errorf("approvals = %+v, want the accepted question recorded as the owner's", approvals)
 	}
@@ -1895,7 +1897,7 @@ func TestAYesWithItsContextIsStillAYes(t *testing.T) {
 	}
 	f.await(task.ID, store.TaskDone)
 	owner := f.ownerWords(task.ID)
-	want := []guard.Approval{{Asked: "The question: Want me to send the offer to Ana?", Reply: "yes", Covers: guard.Cover{Any: true}}}
+	want := []guard.Approval{{Asked: "Everything the question asks\n(asked in: Want me to send the offer to Ana?)", Reply: "yes", Covers: guard.Cover{Any: true}}}
 	if !reflect.DeepEqual(owner.Approvals, want) || slices.Contains(owner.Intent, words) {
 		t.Errorf("owner's words = %+v, want the yes as an approval of the question and no message besides", owner)
 	}

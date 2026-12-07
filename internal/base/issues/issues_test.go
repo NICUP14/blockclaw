@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"blockclaw/internal/guard"
+	"blockclaw/internal/settings"
 )
 
 func openLog(t *testing.T, redact func(string) string) *Log {
@@ -22,6 +23,7 @@ func openLog(t *testing.T, redact func(string) string) *Log {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	log.config = settings.Open("", Defaults(), nil)
 	t.Cleanup(func() { log.Close() })
 	return log
 }
@@ -646,38 +648,5 @@ func checkSchema(t *testing.T, tool contract.Tool) {
 	}
 	if tool.Description == "" {
 		t.Errorf("tool %s has no description", tool.Name)
-	}
-}
-
-// Earlier versions had a kind for a site that refused access. Such issues
-// stay in the log and read as tool failures, and the kind is no longer
-// accepted.
-func TestAnIssueOfARetiredKindReadsAsAToolFailure(t *testing.T) {
-	log := openLog(t, nil)
-	issue, _ := record(t, log, Report{Kind: "tool-failure", Where: "browser", Summary: "captcha on every page", At: noon})
-	if _, err := log.db.Exec("UPDATE issues SET kind = 'site-blocked' WHERE id = ?", issue.ID); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := log.Get(issue.ID); err != nil || got.Kind != "tool-failure" {
-		t.Errorf("Get = %+v, %v; want kind tool-failure", got, err)
-	}
-	if listed, err := log.List(Filter{}); err != nil || len(listed) != 1 || listed[0].Kind != "tool-failure" {
-		t.Errorf("List = %+v, %v", listed, err)
-	}
-	if _, _, err := log.Record(Report{Kind: "site-blocked", Summary: "x"}); err == nil {
-		t.Error("the retired kind was accepted")
-	}
-}
-
-// missing-ability was called missing-capability before. Such issues read
-// with the kind's new name.
-func TestAnIssueOfTheOldMissingKindReadsAsAMissingAbility(t *testing.T) {
-	log := openLog(t, nil)
-	issue, _ := record(t, log, Report{Kind: "missing-ability", Summary: "no tool reads DWG files", At: noon})
-	if _, err := log.db.Exec("UPDATE issues SET kind = 'missing-capability' WHERE id = ?", issue.ID); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := log.Get(issue.ID); err != nil || got.Kind != "missing-ability" {
-		t.Errorf("Get = %+v, %v; want kind missing-ability", got, err)
 	}
 }

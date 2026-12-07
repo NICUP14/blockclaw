@@ -121,9 +121,9 @@ type Options struct {
 	Report func(contract.Problem)
 	// Redact scrubs secret values from text bound for the owner.
 	Redact func(string) string
-	// Secrets checks the secrets a message to the owner would carry and
-	// records each use (checkMessage). Without it no placeholder in a
-	// message is ever filled in.
+	// Secrets holds the secrets a message to the owner may carry, which
+	// the guard checks and records each use of (checkMessage). Without it
+	// no placeholder in a message is ever filled in.
 	Secrets *secrets.Store
 	// Checker compares each result with what actually ran before it is
 	// delivered (assist.Assistant). It is used when assist.check is on.
@@ -298,6 +298,9 @@ type Submission struct {
 	ReadOnly bool
 	// Level says whether the task's result makes the phone buzz.
 	Level contract.Level
+	// Ran are the calls the module made for the task before it started
+	// (contract.TaskRequest.Ran).
+	Ran []contract.Call
 }
 
 // Submit creates a task and queues it. It returns at once: the status
@@ -355,9 +358,12 @@ func (e *Engine) Submit(ctx context.Context, submission Submission) (store.Task,
 	if submission.Module != "" || submission.Untrusted {
 		words = ""
 	}
-	var recall []byte
+	var recall, ran []byte
 	if submission.Recall != nil {
 		recall, _ = json.Marshal(submission.Recall)
+	}
+	if submission.Module != "" && len(submission.Ran) > 0 {
+		ran, _ = json.Marshal(submission.Ran)
 	}
 	// The task, its intent and its keys are stored together: the engine's
 	// start picks up every queued task it finds, and must never find one
@@ -372,6 +378,9 @@ func (e *Engine) Submit(ctx context.Context, submission Submission) (store.Task,
 		}
 		if recall != nil {
 			keys[recallKey(id)] = string(recall)
+		}
+		if ran != nil {
+			keys[ranBeforeKey(id)] = string(ran)
 		}
 		return keys
 	})
@@ -665,6 +674,8 @@ func wordsKey(taskID int64) string { return fmt.Sprintf("task:%d:words", taskID)
 
 // recallKey keeps the recalled items picked for a task until it opens.
 func recallKey(taskID int64) string { return fmt.Sprintf("task:%d:recall", taskID) }
+
+func ranBeforeKey(taskID int64) string { return fmt.Sprintf("task:%d:ran-before", taskID) }
 
 // Stop cancels a task on the owner's request. A running task stops all
 // its workers with it; a queued one never starts. It reports whether there

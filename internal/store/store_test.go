@@ -234,11 +234,14 @@ func TestIntentWorkersAndRefs(t *testing.T) {
 	if err := core.PutRef("telegram", "1:99", task.ID, RefResult); err != nil {
 		t.Fatal(err)
 	}
-	id, kind, err := core.TaskForRef("telegram", "1:99")
-	if err != nil || id != task.ID || kind != RefResult {
-		t.Errorf("TaskForRef = %d, %q, %v", id, kind, err)
+	if id, err := core.TaskForRef("telegram", "1:99"); err != nil || id != task.ID {
+		t.Errorf("TaskForRef = %d, %v", id, err)
 	}
-	if _, _, err := core.TaskForRef("telegram", "unknown"); !errors.Is(err, ErrNotFound) {
+	var kind string
+	if err := core.db.QueryRow("SELECT kind FROM message_refs WHERE channel = 'telegram' AND ref = '1:99'").Scan(&kind); err != nil || kind != RefResult {
+		t.Errorf("the ref's kind = %q, %v", kind, err)
+	}
+	if _, err := core.TaskForRef("telegram", "unknown"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("TaskForRef(unknown) err = %v, want ErrNotFound", err)
 	}
 }
@@ -345,7 +348,7 @@ func TestOffersAreFoundByTheirMessageAndTheOpenOnesNewestFirst(t *testing.T) {
 	if open, _ := core.OpenOffers(chat.ID); len(open) != 1 || open[0].ID != "o1" {
 		t.Errorf("OpenOffers after closing one = %+v", open)
 	}
-	if closed, err := core.OfferAt(chat.ID, "m2"); err != nil || closed.Closed.IsZero() {
+	if closed, err := core.OfferAt(chat.ID, "m2"); err != nil || closed.ID != "o2" {
 		t.Errorf("OfferAt a closed offer = %+v, %v", closed, err)
 	}
 
@@ -508,10 +511,10 @@ func TestAuditIsAppendOnlyAndQueryable(t *testing.T) {
 	if err != nil || len(stats) != 3 {
 		t.Fatalf("StatsByAbility = %+v, %v", stats, err)
 	}
-	if s := stats[0]; s.Ability != "browser" || s.Calls != 2 || s.Blocked != 1 || s.Failed != 0 || s.ResultTokens != 900 {
+	if s := stats[0]; s.Ability != "browser" || s.Calls != 2 || s.Blocked != 1 || s.ResultTokens != 900 {
 		t.Errorf("browser stats = %+v", s)
 	}
-	if s := stats[1]; s.Ability != "mail" || s.Failed != 1 {
+	if s := stats[1]; s.Ability != "mail" {
 		t.Errorf("mail stats = %+v", s)
 	}
 

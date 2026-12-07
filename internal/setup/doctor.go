@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"blockclaw/internal/config"
 	"blockclaw/internal/guard"
 	"blockclaw/internal/provider"
+	"blockclaw/internal/receipt"
 	"blockclaw/internal/secrets"
 	"blockclaw/internal/store"
 	"blockclaw/internal/vm"
@@ -172,9 +175,6 @@ func (d *doctor) configuration() {
 	} else {
 		d.add(OK, "config.yaml", "")
 	}
-	for _, line := range cfg.Retired {
-		d.add(Warn, "config.yaml", "%s", line)
-	}
 	d.config = cfg
 
 	if rules, err := guard.LoadRules(d.host.at(layout.RulesFile())); err != nil {
@@ -240,12 +240,12 @@ func (d *doctor) shippedRules(installed *guard.Rules) {
 // and chat channels Claw has, that each provider's cache_ttl is one its
 // kind offers, and that each channel's adapter accepts its keys.
 func (d *doctor) providersAndChannels(cfg config.Config) {
-	for _, name := range sortedNames(cfg.Providers) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Providers)) {
 		if _, err := provider.New(cfg.Providers[name].Kind, provider.Connection{CacheTTL: cfg.Providers[name].CacheTTL.Std()}); err != nil {
 			d.add(Fail, "provider "+name, "%v", err)
 		}
 	}
-	for _, name := range sortedNames(cfg.Channels) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Channels)) {
 		if d.host.CheckChannel == nil {
 			continue
 		}
@@ -253,16 +253,6 @@ func (d *doctor) providersAndChannels(cfg config.Config) {
 			d.add(Fail, "channel "+name, "%v", err)
 		}
 	}
-}
-
-// sortedNames returns a map's keys in order.
-func sortedNames[T any](m map[string]T) []string {
-	names := make([]string, 0, len(m))
-	for name := range m {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
 }
 
 // features checks that config.yaml switches only features Claw has.
@@ -431,11 +421,7 @@ func (d *doctor) secrets() {
 	for _, name := range gatewaySecrets(d.host.at(d.host.Layout.GatewayConfig())) {
 		uses.Add(name, secrets.Target{Kind: secrets.TargetGateway})
 	}
-	names := make([]string, 0, len(uses))
-	for name := range uses {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(uses))
 
 	for _, name := range names {
 		label := "secret " + name
@@ -464,9 +450,9 @@ func (d *doctor) secrets() {
 }
 
 // blockReceipts checks that what blocks/install placed for each block,
-// as its receipt lists it (blocks/receipt.sh), is still there. A receipt's
-// entry is "<what>\t<path>[\t<checksum>]"; a secret's name and what the
-// owner kept are not the block's files, and are not checked.
+// as its receipt lists it (internal/receipt), is still there. A secret's
+// name and what the owner kept are not the block's files, and are not
+// checked.
 func (d *doctor) blockReceipts() {
 	dir := d.host.at(d.host.Layout.BlockReceipts())
 	entries, err := os.ReadDir(dir)
@@ -489,13 +475,12 @@ func (d *doctor) blockReceipts() {
 			continue
 		}
 		var missing []string
-		for _, line := range strings.Split(string(data), "\n") {
-			fields := strings.Split(line, "\t")
-			if len(fields) < 2 || strings.HasPrefix(fields[0], "#") || fields[0] == "secret" || strings.HasPrefix(fields[0], "kept-") {
+		for _, entry := range receipt.Parse(data) {
+			if receipt.Owners(entry.What) {
 				continue
 			}
-			if _, err := os.Lstat(d.host.at(fields[1])); err != nil {
-				missing = append(missing, fields[1])
+			if _, err := os.Lstat(d.host.at(entry.Path)); err != nil {
+				missing = append(missing, entry.Path)
 			}
 		}
 		if len(missing) > 0 {
@@ -541,11 +526,7 @@ func (d *doctor) incus() {
 		// box that exposes one can be made.
 		"restricted.devices.proxy": "allow",
 	}
-	keys := make([]string, 0, len(wanted))
-	for key := range wanted {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(wanted))
 	confined := true
 	for _, key := range keys {
 		value, err := get(key)
@@ -579,8 +560,6 @@ func (d *doctor) incus() {
 	if status, err := d.host.Run(d.ctx, "ufw", "status"); err == nil && strings.HasPrefix(string(status), "Status: active") {
 		online := vm.UserNetworkName(uid)
 		switch {
-		case len(retiredUfwRules(string(status))) > 0:
-			d.add(Fail, "firewall", "ufw still lets %s's instances ask the host for names (port 53), as earlier versions allowed; run: sudo claw bootstrap, which removes the rule", vm.OfflineNetworkName)
 		case !strings.Contains(string(status), " on "+online+" "):
 			d.add(Fail, "firewall", "ufw is active but does not let %s through, so the boxes have no network; run: sudo claw bootstrap", online)
 		default:
@@ -762,11 +741,7 @@ func (d *doctor) prompts() {
 			wanted["prompts/"+module+"/"+file] = layout.ModulePrompt(module, name)
 		}
 	}
-	names := make([]string, 0, len(wanted))
-	for name := range wanted {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(wanted))
 	for _, name := range names {
 		if info, err := os.Stat(d.host.at(wanted[name])); err != nil || info.Size() == 0 {
 			d.add(Fail, name, "missing or empty")

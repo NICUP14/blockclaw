@@ -228,9 +228,6 @@ func validSpec(spec InstanceSpec) (InstanceSpec, error) {
 	return spec, nil
 }
 
-// Encode writes the spec as YAML.
-func (s InstanceSpec) Encode() ([]byte, error) { return yaml.Marshal(s) }
-
 // encodeBoxFile writes a whole box.yaml.
 func encodeBoxFile(spec InstanceSpec, contract Contract) ([]byte, error) {
 	return yaml.Marshal(boxFile{InstanceSpec: spec, Contract: contract})

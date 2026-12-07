@@ -34,27 +34,20 @@ func ParseEffect(value string) (Effect, error) {
 	return "", fmt.Errorf("unknown effect %q: use read, local or external", value)
 }
 
-// changingNames are words in a tool's own name that say it sends, changes
-// or deletes something. Kept short: rules.yaml adds its own patterns.
-var changingNames = globPatterns([]string{"*send*", "*post*", "*pay*", "*delete*", "*remove*", "*publish*", "*submit*"})
-
 // Unvouched is the effect of a tool whose class nobody vouched for: one of
 // an ability the agent installed, whose classes it declared or proposed
 // itself. It never counts as only looking: at least Local. It counts as
-// External when its name says it sends, changes or deletes, by the words
-// above or by an ask, block or classify rule for external tools that
-// matches its full name (ability.tool), so those rules reach it.
+// External when an ask, block or classify rule for external tools matches
+// its full name (ability.tool), so those rules reach it: rules.yaml alone
+// says which names are risky.
 func (r *Rules) Unvouched(ability, tool string, declared Effect) Effect {
 	if declared == External {
-		return External
-	}
-	if matchesAny(changingNames, tool) {
 		return External
 	}
 	full := ability + "." + tool
 	for i := range r.Rules {
 		rule := &r.Rules[i]
-		if rule.Effect == External && rule.Verdict != RuleAllow && rule.matchesTool(full) {
+		if rule.Effect.Has(External) && rule.Verdict != RuleAllow && rule.matchesTool(full) {
 			return External
 		}
 	}

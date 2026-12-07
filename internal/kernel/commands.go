@@ -189,7 +189,7 @@ func (k *Kernel) checkCommands() error {
 func (k *Kernel) taskAbout(incoming chat.Incoming) contract.TaskInfo {
 	var taskID int64
 	if incoming.ReplyTo != "" {
-		taskID, _, _ = k.core.TaskForRef(incoming.Channel, string(incoming.ReplyTo))
+		taskID, _ = k.core.TaskForRef(incoming.Channel, string(incoming.ReplyTo))
 	}
 	if taskID == 0 {
 		if last, err := k.core.LastFinishedTask(incoming.Chat.ID); err == nil {
@@ -207,7 +207,7 @@ func (k *Kernel) taskAbout(incoming chat.Incoming) contract.TaskInfo {
 // task of the chat.
 func (k *Kernel) stopCommand(ctx context.Context, incoming chat.Incoming) string {
 	if incoming.ReplyTo != "" {
-		if taskID, _, err := k.core.TaskForRef(incoming.Channel, string(incoming.ReplyTo)); err == nil {
+		if taskID, err := k.core.TaskForRef(incoming.Channel, string(incoming.ReplyTo)); err == nil {
 			if k.engine.Stop(ctx, taskID) {
 				return fmt.Sprintf("Stopping %s and its workers.", k.engine.TaskNameOf(taskID))
 			}

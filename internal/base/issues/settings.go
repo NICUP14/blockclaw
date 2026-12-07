@@ -59,17 +59,11 @@ func Defaults() Settings {
 
 // limits returns the settings in force.
 func (l *Log) limits() Settings {
-	if l.config == nil {
-		return Defaults()
-	}
 	return l.config.Get()
 }
 
 // Health implements contract.HealthReporter: a settings file that is not
 // used.
 func (l *Log) Health(context.Context) []string {
-	if l.config == nil {
-		return nil
-	}
 	return l.config.Health()
 }

@@ -3,8 +3,8 @@ package provider
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"slices"
-	"sort"
 )
 
 // orderedSchema writes a JSON schema with every object's properties in the
@@ -25,11 +25,7 @@ func orderedSchema(schema any) (json.RawMessage, error) {
 func writeOrdered(out *bytes.Buffer, value any) error {
 	switch typed := value.(type) {
 	case map[string]any:
-		keys := make([]string, 0, len(typed))
-		for key := range typed {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
+		keys := slices.Sorted(maps.Keys(typed))
 		out.WriteByte('{')
 		for i, key := range keys {
 			if i > 0 {
@@ -79,13 +75,7 @@ func writeProperties(out *bytes.Buffer, properties map[string]any, required []st
 			order = append(order, name)
 		}
 	}
-	var rest []string
-	for name := range properties {
-		if !slices.Contains(order, name) {
-			rest = append(rest, name)
-		}
-	}
-	sort.Strings(rest)
+	rest := slices.DeleteFunc(slices.Sorted(maps.Keys(properties)), func(name string) bool { return slices.Contains(order, name) })
 	out.WriteByte('{')
 	for i, name := range append(order, rest...) {
 		if i > 0 {

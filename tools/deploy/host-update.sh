@@ -104,7 +104,7 @@ found=""
 for dir in blocks/*/; do
 	name=$(basename "$dir")
 	steps=(/etc/claw/boxes/*/recipe.d/"$name".sh)
-	# A receipt (blocks/receipt.sh) says a block is installed. A block
+	# A receipt (internal/receipt) says a block is installed. A block
 	# installed before receipts existed is found once by what it put on
 	# the host: its box, its step, or its protected ability as the block
 	# ships it; its install writes the receipt, which decides from then on.
@@ -121,7 +121,7 @@ for dir in blocks/*/; do
 	blocks/install "$name" || failed+=("blocks/install $name")
 	found=1
 done
-# A receipt (blocks/receipt.sh) of a block whose folder is gone from the
+# A receipt (internal/receipt) of a block whose folder is gone from the
 # repository: nothing to install it from, so it is only reported.
 for receipt in /var/lib/claw/blocks/*.installed; do
 	[[ -e "$receipt" ]] || continue

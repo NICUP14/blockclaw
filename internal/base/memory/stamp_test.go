@@ -15,19 +15,34 @@ import (
 	"blockclaw/internal/settings"
 )
 
-// callAs runs a tool with the given origin.
+// callAs runs a tool with the given origin. A save as readTask is what
+// keep saves from task 9's turns, which takes no tool call.
 func (f *fixture) callAs(origin guard.Origin, tool string, args any) contract.Result {
 	f.t.Helper()
 	raw, _ := json.Marshal(args)
-	ctx := guard.WithOrigin(context.Background(), origin)
-	if origin.TaskID == readTask.TaskID {
-		ctx = fromTurns(ctx)
+	var result contract.Result
+	var err error
+	if origin.TaskID == readTask.TaskID && tool == "save" {
+		result, err = f.saveRead(origin.TaskID, raw)
+	} else {
+		result, err = f.Call(guard.WithOrigin(context.Background(), origin), tool, raw)
 	}
-	result, err := f.Call(ctx, tool, raw)
 	if err != nil {
 		f.t.Fatalf("%s: %v", tool, err)
 	}
 	return result
+}
+
+// saveRead saves a fact as memory keeps one read in a task's turns.
+func (m *Memory) saveRead(task int64, raw json.RawMessage) (contract.Result, error) {
+	var l lesson
+	if err := json.Unmarshal(raw, &l); err != nil {
+		return contract.Result{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	result, _, err := m.remember(from{task: task, read: true}, l)
+	return result, err
 }
 
 // Three kinds of caller, as the kernel sets them up.
@@ -85,6 +100,49 @@ func TestEveryEntrySaysWhereItCameFrom(t *testing.T) {
 	read := f.ok("", "read", args{"topic": "villa"})
 	if strings.Contains(read, "<!--") || !strings.Contains(read, "- The supplier quoted 412 EUR for the oak boards (read in task 9, from an e-mail, page or file)") {
 		t.Errorf("read = %q", read)
+	}
+}
+
+// TestEachWayOfLearningStampsItsSource pins the stamp of every route that
+// saves, from the source each passes to remember.
+func TestEachWayOfLearningStampsItsSource(t *testing.T) {
+	note := "Stop telling me about newsletters."
+	fact := lesson{Topic: "villa"}
+	said := func(quote string) lesson {
+		return lesson{Kind: KindPreference, Section: sectionAttention, Said: true, Quote: quote}
+	}
+	for _, c := range []struct {
+		route string
+		src   from
+		l     lesson
+		want  string
+	}{
+		{"a task's save", fromOrigin(aTask), fact, "task 7"},
+		{"the quick pass, without a quote", fromOrigin(theOwner), fact, sourceOwner},
+		{"keep, from a task's turns", from{task: 9, read: true}, fact, "read in task 9"},
+		{"feedback, a note it quotes", from{words: []string{note}}, said("telling me about newsletters"), sourceOwner},
+		{"feedback, a note it misquotes", from{words: []string{note}}, said("never send newsletters"), sourceLearned},
+		{"feedback, a reaction", from{}, said(note), sourceLearned},
+		{"a task's end, the owner's words", from{words: []string{"ok", note}}, said(note), sourceOwner},
+		{"a task's end, a pattern", from{words: []string{note}}, lesson{Kind: KindPreference, Quote: note}, sourceLearned},
+	} {
+		t.Run(c.route, func(t *testing.T) {
+			f := newFixture(t)
+			c.l.Text = "Something learned by " + c.route
+			f.mu.Lock()
+			result, saved, err := f.remember(c.src, c.l)
+			f.mu.Unlock()
+			if err != nil || !saved || result.IsError {
+				t.Fatalf("remember = %q, %v, %v", result.Text(), saved, err)
+			}
+			topic := "villa"
+			if c.l.Kind == KindPreference {
+				topic = PreferencesTopic
+			}
+			if raw := f.rawFile(topic); !strings.Contains(raw, "; "+c.want+" -->") {
+				t.Errorf("not stamped %q:\n%s", c.want, raw)
+			}
+		})
 	}
 }
 

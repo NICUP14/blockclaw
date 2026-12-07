@@ -142,11 +142,12 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
 def notable_new(db: sqlite3.Connection, now: float) -> list:
     """The new relevant stories: not shown by a digest, not marked seen,
     scored at least notable and last seen within two days. Each comes with
-    its number of sources, oldest story first: a new one is added at the
-    end, and a score that moves does not reorder the others."""
+    its number of sources, newest story first: a new one is added at the
+    top, a score that moves does not reorder the others, and when a long
+    list is cut at its end, what is lost is the oldest."""
     return db.execute(
         "SELECT stories.*, (SELECT COUNT(DISTINCT feed_id) FROM items WHERE story = stories.id) AS sources "
-        "FROM stories WHERE shown = 0 AND seen = 0 AND score >= ? AND last > ? ORDER BY id",
+        "FROM stories WHERE shown = 0 AND seen = 0 AND score >= ? AND last > ? ORDER BY id DESC",
         (config.settings().notable, now - 2 * 86400)).fetchall()
 
 

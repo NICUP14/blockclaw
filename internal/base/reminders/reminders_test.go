@@ -31,6 +31,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	r.config = settings.Open("", Defaults(), nil)
 	t.Cleanup(func() { r.Close() })
 	f.r = r
 	return f

@@ -168,7 +168,12 @@ func TestRealAgentInstallsWhatItIsMissing(t *testing.T) {
 	w.await("Step two done.", 15*time.Minute)
 	took("install into an existing box", started)
 
-	if !strings.Contains(now, "Asia/Tokyo") || !strings.Contains(now, `"datetime"`) || !strings.Contains(now, time.Now().Format("2006-01-02")) {
+	// Today in Tokyo, which is not always today here.
+	tokyo, err := time.LoadLocation("Asia/Tokyo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(now, "Asia/Tokyo") || !strings.Contains(now, `"datetime"`) || !strings.Contains(now, time.Now().In(tokyo).Format("2006-01-02")) {
 		t.Errorf("the time server answered:\n%s", now)
 	}
 	if !strings.Contains(drafted, "drafted") {

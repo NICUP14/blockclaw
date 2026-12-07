@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"blockclaw/internal/evals"
+	"blockclaw/internal/settings"
 )
 
 // watchCase is a changed check output and what the judgement must make of
@@ -64,7 +65,7 @@ var watchCases = []watchCase{
 func TestModelWatch(t *testing.T) {
 	model := evals.Connect(t)
 	suite := evals.NewSuite(t, "watch", model)
-	j := &Jobs{host: evals.NewHost(t, model, Name)}
+	j := &Jobs{host: evals.NewHost(t, model, Name), config: settings.Open("", Defaults(), nil)}
 	for _, c := range watchCases {
 		t.Run(c.name, func(t *testing.T) {
 			verdict, err := j.judge(context.Background(), c.input)

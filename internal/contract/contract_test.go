@@ -16,7 +16,7 @@ func TestABlockTheOwnerCannotLiftSaysTheyWillNotBeAsked(t *testing.T) {
 		t.Errorf("text = %q", text)
 	}
 
-	askable := Refused("reminders.add({})", guard.Verdict{By: "classifier", Reason: "not asked for", Askable: true})
+	askable := Refused("reminders.add({})", guard.Verdict{By: "classifier", Reason: "not asked for", Decider: guard.DeciderClassifier})
 	if askable.Blocked == nil || askable.Blocked.Action != "reminders.add({})" || askable.Blocked.Reason != "not asked for" {
 		t.Fatalf("an askable block is not marked: %+v", askable.Blocked)
 	}

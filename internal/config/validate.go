@@ -2,7 +2,9 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -27,7 +29,7 @@ func (c Config) validate(at locator) []string {
 
 // validateProviders checks each model provider.
 func (c Config) validateProviders(report reporter) {
-	for _, name := range sortedKeys(c.Providers) {
+	for _, name := range slices.Sorted(maps.Keys(c.Providers)) {
 		p := c.Providers[name]
 		if p.Kind == "" {
 			report([]string{"providers", name}, "provider %q needs kind: the API format it speaks, as the shipped config.yaml's provider names it", name)
@@ -40,7 +42,7 @@ func (c Config) validateProviders(report reporter) {
 
 // validateRoles checks roles, effort and prices, which refer to each other.
 func (c Config) validateRoles(report reporter) {
-	for _, role := range sortedKeys(c.Roles) {
+	for _, role := range slices.Sorted(maps.Keys(c.Roles)) {
 		models := c.Roles[role]
 		if len(models) == 0 {
 			report([]string{"roles", role}, "role %q lists no model", role)
@@ -59,7 +61,7 @@ func (c Config) validateRoles(report reporter) {
 			}
 		}
 	}
-	for _, role := range sortedKeys(c.Effort) {
+	for _, role := range slices.Sorted(maps.Keys(c.Effort)) {
 		if _, ok := c.Roles[role]; !ok {
 			report([]string{"effort", role}, "effort is set for %q, which is not a defined role", role)
 		}
@@ -67,7 +69,7 @@ func (c Config) validateRoles(report reporter) {
 			report([]string{"effort", role}, "effort %q is not one of %s", c.Effort[role], strings.Join(EffortLevels, ", "))
 		}
 	}
-	for _, model := range sortedKeys(c.Prices) {
+	for _, model := range slices.Sorted(maps.Keys(c.Prices)) {
 		if p := c.Prices[model]; p.Input <= 0 || p.Output <= 0 || p.CacheRead < 0 {
 			report([]string{"prices", model}, "the price of %q needs a positive input and output", model)
 		}
@@ -135,9 +137,9 @@ func (c Config) validateBoxes(report reporter) {
 func (c Config) validateChannels(report reporter) {
 	if len(c.Channels) > 1 {
 		report([]string{"channels"}, "Claw talks to its owner through one chat channel; channels lists %d (%s): keep one",
-			len(c.Channels), strings.Join(sortedKeys(c.Channels), ", "))
+			len(c.Channels), strings.Join(slices.Sorted(maps.Keys(c.Channels)), ", "))
 	}
-	for _, name := range sortedKeys(c.Channels) {
+	for _, name := range slices.Sorted(maps.Keys(c.Channels)) {
 		ch := c.Channels[name]
 		if ch.Token == "" {
 			report([]string{"channels", name}, "channel %q needs token: the name of its secret", name)

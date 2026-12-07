@@ -8,7 +8,8 @@
 # also be run itself, as root.
 #
 # It reads the receipt blocks/install wrote, /var/lib/claw/blocks/<name>.installed
-# (blocks/receipt.sh), and removes exactly what it lists as the block's:
+# (internal/receipt, through `claw receipt`), and removes exactly what it
+# lists as the block's:
 # its box, its step in one of Claw's boxes and that step's files, its part of
 # that box's contract, its skills, its jobs and its protected ability.
 # Nothing else is touched, and no block ships an uninstall of its own.
@@ -74,8 +75,9 @@ if [[ $EUID -ne 0 ]]; then
 fi
 # shellcheck source=../tools/log.sh
 source "$here/../tools/log.sh"
-# shellcheck source=receipt.sh
-source "$here/receipt.sh"
+# Every step of the receipt is claw's (claw receipt): the claw that runs
+# this script, which claw uninstall names in CLAW.
+claw="${CLAW:-claw}"
 log_to "$(cd "$here/.." && pwd)" "uninstall-$name"
 finish() {
 	local status=$?
@@ -91,34 +93,22 @@ trap finish EXIT
 
 say() { printf '%-8s %s\n' "$1" "$2"; }
 
-receipt="$receipts/$name.installed"
-if [[ ! -e "$receipt" ]]; then
-	echo "There is no receipt for $name ($receipt), so there is nothing this can remove by itself. blocks/install writes one: run sudo claw install $name once, then this again." >&2
-	exit 1
-fi
-if ! receipt_trusted "$receipt"; then
-	echo "Cannot uninstall $name: $receipt or its folder is not root's alone, so it is not trusted. Look at it; to write a new one, delete it and run sudo claw install $name." >&2
-	exit 1
-fi
-# Every entry is checked before anything is removed.
-entries="$(receipt_entries "$receipt")"
+# The receipt, trusted and every entry checked before anything is
+# removed; claw receipt says why when it cannot be used.
+entries="$("$claw" receipt list "$name")"
 
 # --- what is the block's: the last placed goes first ---
 boxes=()
 steps=()
 secrets=()
-while IFS=$'\t' read -r what path sum; do
+while IFS=$'\t' read -r what path _; do
 	case "$what" in
-	"") ;;
+	box) boxes+=("${path##*/}") ;;
+	step) steps+=("$(basename "$(dirname "$(dirname "$path")")")") ;;
 	secret) secrets+=("$path") ;;
-	kept-*) say kept "${what#kept-} $path: yours, which differed from the block's at its install; to remove it too: sudo rm $path" ;;
-	*)
-		[[ "$what" != box ]] || boxes+=("${path##*/}")
-		[[ "$what" != step ]] || steps+=("$(basename "$(dirname "$(dirname "$path")")")")
-		receipt_drop "$what" "$path" "$sum" "$dry"
-		;;
 	esac
-done < <(tac <<<"$entries")
+done <<<"$entries"
+"$claw" receipt remove "$name" ${dry:+--dry-run}
 
 # --- its data ---
 # A box of its own keeps its work in the workspace: its state and its
@@ -164,8 +154,7 @@ done
 if [[ -n "$dry" ]]; then
 	exit 0
 fi
-rm -f -- "$receipt"
-say removed "receipt $receipt"
+"$claw" receipt forget "$name"
 
 # --- what Claw does now, by itself ---
 echo "Claw notices within seconds: the ability and skills that were removed are gone from its tasks, and the jobs no longer run."

@@ -246,6 +246,7 @@ Exact formats, fields, tools and limits, for looking up one detail.
 - `## SKILL.md` → a skill's file
 - `## Job file` → every field of a job
 - `## Secret requests` → a block's `secrets.yaml`, the request files `claw secret setup` goes through
+- `## Receipts` → what an installer placed, so it can be removed again: the format, the kinds of entry, when a receipt is trusted, what is removed and what never is
 - `## Built-in tools` → every built-in tool, its effect and arguments
 - `## Core tools` → the five core tools, `files` and `report` in full
 - `## rules.yaml` → every key of the guard's rules file, and its errors

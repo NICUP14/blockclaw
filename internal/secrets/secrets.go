@@ -22,9 +22,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -262,12 +264,7 @@ func (s *Store) Listed() []Secret {
 // Names lists the secrets that are loaded, sorted. Names are safe to show;
 // values never are.
 func (s *Store) Names() []string {
-	names := make([]string, 0, len(s.secrets))
-	for name := range s.secrets {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
+	return slices.Sorted(maps.Keys(s.secrets))
 }
 
 // Missing returns the names from wanted that are not loaded.

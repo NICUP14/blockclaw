@@ -3,6 +3,8 @@ package vm
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 )
 
 // SetInternet moves a box's instance to the network with outside
@@ -46,7 +48,7 @@ func (m *Manager) SetInternet(ctx context.Context, box string, online bool) erro
 // interfaceDevice returns the name of the instance's network device, or ""
 // when it has none.
 func (i instance) interfaceDevice() string {
-	for _, name := range sortedKeys(i.ExpandedDevices) {
+	for _, name := range slices.Sorted(maps.Keys(i.ExpandedDevices)) {
 		if i.ExpandedDevices[name]["type"] == incusNIC {
 			return name
 		}

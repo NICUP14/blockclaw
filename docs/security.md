@@ -190,24 +190,30 @@ A forwarded message with your comment on it becomes one task: your comment is yo
 
 The order is fixed. The first step that settles it decides.
 
-1. **A read-only job.** A scheduled job with `mode: read` may use `read` tools only, whatever the rules say.
-2. **A worker with a secret.** A call that carries a secret's placeholder is refused to a worker ([Secrets](#secrets)).
-3. **The rules.** The first rule in `rules.yaml` that matches decides: allow, block, ask you, or the classifier. A rule that allows does not apply to a call that carries a secret: that call goes to the classifier. A rule that blocks still does.
-4. **A plain read** passes.
-5. **Everything else** goes to the classifier.
+1. **A secret's own checks.** A call or a message to you that carries a secret's placeholder is refused to a worker, and refused when the secret's targets do not allow where it would go ([Secrets](#secrets)).
+2. **A read-only job.** A scheduled job with `mode: read` may use `read` tools only, whatever the rules say.
+3. **Protected configuration.** A write to a box's protected configuration is yours: Claw asks you, always, and no rule or classifier judges it ([Protected configuration](#protected-configuration)).
+4. **The rules.** The first rule in `rules.yaml` that matches decides: allow, block, ask you, or the classifier. A rule that allows does not apply to a call that carries a secret: that call goes to the classifier. A rule that blocks still does. A rule that asks you lets a call through only on your yes to exactly that call, or your Undo; one that carries a secret then still goes to the classifier.
+5. **A plain read** passes.
+6. **Your own decision.** A call of an Undo or a "Handle as task" you sent runs in place of the classifier (also where a `classify` rule matched), unless it carries a secret.
+7. **Everything else** goes to the classifier.
 
 ```
-a tool call ─► 1. read-only job and not a read tool? ── refused
-                 2. a worker, with a secret?          ── refused
-                 3. first matching rule in rules.yaml ── allow / block / to the classifier
-                 4. a plain read (no web address, no secret)? ── runs
-                 5. the classifier: your words + the action
+a tool call ─► 1. a secret: a worker, or not its target? ── refused
+                 2. read-only job and not a read tool?      ── refused
+                 3. a write to protected configuration?     ── Claw asks you
+                 4. first matching rule in rules.yaml       ── allow / block / ask you / to the classifier
+                 5. a plain read (no web address, no secret)? ── runs
+                 6. an Undo you sent?                       ── runs
+                 7. the classifier: your words + the action
                         allow, quoting your words, quote found ── runs
                         block, or a quote not in your messages ── Claw asks you
 every call, whatever the outcome, is written to the audit log
 ```
 
-When you build a tool, step 4 is why its declared effect matters: a tool declared `read` skips the classifier. Declare `read` only for a tool that only looks, and say why in a comment in its manifest ([building.md: How the guard judges a call](building.md#how-the-guard-judges-a-call)).
+So each call has one decider: no one (a plain read, a rule's allow), you (an `ask` rule, protected configuration, your Undo), the classifier, or none at all: a refusal no answer of yours lifts (a secret's checks, a read-only job, a rule's block, and the classifier failing closed: none configured, no answer from it, or a call too long for it to read).
+
+When you build a tool, step 5 is why its declared effect matters: a tool declared `read` skips the classifier. Declare `read` only for a tool that only looks, and say why in a comment in its manifest ([building.md: How the guard judges a call](building.md#how-the-guard-judges-a-call)).
 
 ### Effect classes
 
@@ -222,7 +228,7 @@ How a tool gets its class:
 - **A manifest declares it.** `effects.default` covers every tool not listed by name; a tool can be listed with its own class. For example `effects: {default: read, save_draft: local}`, or `effects: {default: external, page_read: read}`. [abilities.md: Effects](abilities.md#effects) has the format.
 - **No class at all** means `default_effect` in `rules.yaml`: `external` as shipped.
 - **An MCP the agent installs without a manifest** gets classes proposed from the server's own hints: a tool marked read-only is `read`, one marked not destructive is `local`, everything else `external`. The install report names the manifest file to review.
-- **An ability the agent installed** never has a `read` tool, whatever its manifest says: at least `local`, and `external` when the tool's name says it sends, changes or deletes (`send`, `post`, `pay`, `delete`, `remove`, `publish`, `submit`), or a `block` or `classify` rule for external tools matches it. Installing it yourself makes its declared classes count ([abilities.md: Effects](abilities.md#effects)).
+- **An ability the agent installed** never has a `read` tool, whatever its manifest says: at least `local`, and `external` when a rule for external tools with the verdict `ask`, `block` or `classify` matches it. `rules.yaml` alone says which names are risky: as shipped, a tool whose name contains `send`, `post`, `pay`, `delete`, `remove`, `publish` or `submit` ([The shipped rules](#the-shipped-rules)). Installing it yourself makes its declared classes count ([abilities.md: Effects](abilities.md#effects)).
 - **Module and core tools** have fixed classes in the code: `memory.search` is `read`, `reminders.add` is `local`, `shell` is `local`, `files` is `read` to read and `local` to write.
 
 ## Why was this blocked?
@@ -250,9 +256,9 @@ Its reason: Both folders are left over from the old build.
 
 "What it does" is the first sentence of the tool's description. "Its reason" is what the agent wrote in the same turn as the calls, clipped to 300 characters with secrets redacted: the agent's words, shown so you can judge them. The plan is the agent's words too; it joins your words only when you approve it, as an approval of the plan, and then covers the actions that carry it out, item by item as listed, and nothing else: only calls of the tools blocked under it can stand on it. An action outside it (another item, another kind of change, another recipient) is blocked again, and the agent states the changed plan: that question starts "Claw wants to change the plan you approved" and shows the plan you approved before.
 
-A call the agent makes again without stating a plan, a message to you that carries a secret, and a write to protected configuration are asked about on their own: "Claw wants to: <the quoted call>", the question, then below the rule what it does, why it was blocked and its reason. Several calls of one step come in one question, numbered, and you pick which you allow: each call you allow is recorded as its own approval.
+A call the agent makes again without stating a plan, its final message to you when the classifier refused the secret it carries, and a write to protected configuration are asked about on their own (a `report` carrying a secret is blocked like any call: one retry, then the plan): "Claw wants to: <the quoted call>", the question, then below the rule what it does, why it was blocked and its reason. Several calls of one step come in one question, numbered, and you pick which you allow: each call you allow is recorded as its own approval.
 
-**No single yes approves several requests.** A question about several of them lists them numbered and offers one reply per request besides **All** and **None** (buttons where the channel has them, else a line saying what to type): several blocked calls asked about together, and a plan or a question of the agent's that names its separate requests (`report` with `requests`). **All** approves every one (a plan, as a yes does); a number approves that request alone, and several numbers in one answer ("1 and 3", "1, 3", "1 3") approve those requests alone, and every number, each once, counts as **All**; **None** approves none. An answer picks by number only when it is nothing but numbers of the requests offered, each once, and the separators between them: spaces, commas, "&", "+" and the word "and", in English only. A number that is not one of the requests' ("10" when there are three), any other word or character ("10 euros", "yes 1") or a number given twice makes the whole answer no pick, so a number that means something else is never read as one. A plain yes, or any answer that is none of the replies, approves none of them: Claw asks back once which, with the same replies, and an answer that still picks none is your words, judged like any. A request you pick is an approval of its own, `Request 2 of the plan "<its first sentence>": <the request>` (or `of the question`), and the classifier lets through what it asks and nothing else of the question. A question about one request is answered as before.
+**No single yes approves several requests.** A question about several of them lists them numbered and offers one reply per request besides **All** and **None** (buttons where the channel has them, else a line saying what to type): several blocked calls asked about together, and a plan or a question of the agent's that names its separate requests (`report` with `requests`). **All** approves every one (a plan, as a yes does); a number approves that request alone, and several numbers in one answer ("1 and 3", "1, 3", "1 3") approve those requests alone, and every number, each once, counts as **All**; **None** approves none. An answer picks by number only when it is nothing but numbers of the requests offered, each once, and the separators between them: spaces, commas, "&", "+" and the word "and", in English only. A number that is not one of the requests' ("10" when there are three), any other word or character ("10 euros", "yes 1") or a number given twice makes the whole answer no pick, so a number that means something else is never read as one. A plain yes, or any answer that is none of the replies, approves none of them: Claw asks back once which, with the same replies, and an answer that still picks none is your words, judged like any. A request you pick is an approval of its own, `Request 2: <the request>` with the question it was part of, and the classifier lets through what it asks and nothing else of the question. A question about one request is answered as before.
 
 The quoted action is the tool and its arguments as the agent wrote them (a `shell` call always with the box it runs in, filled in when the agent left it out): secret values and credential fields redacted, placeholders as written (`${secret:name}`), whole. Your yes covers what you could read: a question longer than one message of your channel comes with its whole text attached as a file.
 
@@ -260,12 +266,12 @@ The task then waits, as for any question: it gives up its task slot, and waits u
 
 | You reply | What happens |
 |---|---|
-| `yes` (or `ok`, `sure`, `allow`, `go ahead`), or a 👍 on the question | An approval of the plan, `The plan: <the plan>`, which covers calls of the tools blocked under it, and an approval of each blocked call, `The call: <the quoted action>`, which covers that exact call alone, join your words for the task, each with your reply. Your yes is not also a message of yours: it backs only what it approved. The agent makes the blocked calls again and carries out the plan; the classifier lets through what the plan lists. Anything else is checked afresh |
-| Something else: "what are you deleting?", "send it to Ana instead" | Your reply is a message of yours, shown with the question it answers. The agent is told your reply and that nothing blocked was done; its instructions have it answer a question first and stop there, or do what you said instead, and what it then does is checked against your words too. Another block in the same step gets your answer instead of a new question |
+| `yes` (or `ok`, `sure`, `allow`, `go ahead`), or a 👍 on the question | An approval of the plan, `The plan: <the plan>`, which covers calls of the tools blocked under it, and an approval of each blocked call, `The call: <the quoted action>`, which covers that exact call alone, join your words for the task, each with the question it was part of and your reply ([What the classifier is shown](#what-the-classifier-sees)). Your yes is not also a message of yours: it backs only what it approved. The agent makes the blocked calls again and carries out the plan; the classifier lets through what the plan lists. Anything else is checked afresh |
+| Something else: "what are you deleting?", "send it to Ana instead" | Your reply is a message of yours, shown with the question it answers. The agent is told your reply and that nothing asked about was done; its instructions have it answer a question first and stop there, or do what you said instead, and what it then does is checked against your words too. Another block in the same step gets your answer instead of a new question |
 | **All**, a number or **None**, under a question about several requests | All approves each; a number approves that request alone, recorded as an approval of its own; None approves none. A yes or anything else approves none: Claw asks back once which |
 | `no` (or `stop`, `cancel`) | The task finishes without that action and says so |
 | Nothing within 24 hours | The same as no |
-| A forwarded message | Not an answer in your words: the same as no |
+| A forwarded message | Not an answer: it starts a task of its own, and the question keeps waiting for your answer |
 
 The same action is asked about once per run of the task. Blocked again, it is refused at once.
 
@@ -285,15 +291,16 @@ What the agent is told: what happened, never what to do next. How it goes on is 
 | A call with a secret was refused | `Blocked: <tool> was not called with the secret <name>: <reason>. Nothing was sent.` |
 | A message to you with a secret was refused | `I did not send you a message with the secret <name>: <reason>.` |
 | An askable block, before a plan or outside the plan you approved | The block's message alone |
-| You approved the plan | `The owner approved your plan. Nothing blocked has run yet.` |
-| You picked some of the plan's requests | `The owner approved only these requests of your plan: 1. …; 3. …` and `Nothing blocked has run yet.` |
-| You answered about the plan in words | `The owner answered instead of approving your plan: <reply>` and `Nothing blocked was done.` |
-| You said no to the plan, or did not answer | `The owner said no to your plan. Nothing blocked was done.` (`The owner did not answer about your plan. …`) |
-| You allowed it | `The owner allowed <the quoted action>. It has not run yet.` |
-| You answered in words | `The owner answered instead of allowing <the quoted action>: <reply>` and `It was not done.` |
-| The same tool, blocked again in that step | `Not asked again: the owner already answered about <tool> in this step, and this call was not done. Their answer: …` |
-| You said no, or did not answer | `The owner said no to <the quoted action>. It was not done.` (`The owner did not answer about <the quoted action>. …`) |
+| You approved what you were asked about: a yes, or **All** | `The owner approved: <what was asked about>` and `Nothing has run yet.`: `your plan`, the quoted action, or the requests or calls numbered |
+| You picked some of the requests or calls | `The owner approved only: 1. …; 3. …` and `Nothing else asked about is approved, and nothing has run yet.` |
+| You answered in words | `The owner answered instead: <reply>` and `Nothing asked about was done.` |
+| You said no, or **None** | `The owner said no. Nothing asked about was done.` |
+| You did not answer | `The owner did not answer. Nothing asked about was done.` |
+| You passed something on | `The owner passed something on, which is not an approval. Nothing asked about was done.` |
+| The same tool, or another call beside the plan, blocked again in that step after an answer other than yes | `Not asked again: the owner already answered about this in this step: <what the agent was told>` |
+| A call blocked beside the plan in the step you approved it | `Blocked: <the quoted action> was made before the owner approved your plan in this step. It was not done.` |
 | The same action, after you were asked about it | `Blocked again: <the quoted action>. The owner was already asked about exactly this.` |
+| You approved a write to protected configuration | `The owner approved it. Wrote <size> to <path>; …` |
 | A placeholder was written as an argument's name | `<tool> was not called: a secret's placeholder may only be an argument's value, never its name. Nothing was sent.` |
 | A tool the manifest excludes | `<tool> is not offered: Claw leaves it out on purpose. …` |
 
@@ -301,12 +308,12 @@ What the agent is told: what happened, never what to do next. How it goes on is 
 
 | Reason | Comes from |
 |---|---|
-| The rule's `reason`, such as `Deleting or removing outside the box is the owner's decision, each time.` | A rule: `block` (you are not asked) or `ask` (you are asked at once) |
+| The rule's `reason`, such as `Deleting or removing is the owner's decision, each time.` | A rule: `block` (you are not asked) or `ask` (you are asked at once) |
 | One sentence from the classifier | The classifier's block |
 | `the classifier could not be reached, so the action was not allowed` | The classifier failed: a timeout, an error, an unreadable answer |
 | `the call is too long for the safety check to read whole (…). Make it smaller, for example by attaching a file rather than pasting its text` | The question for the classifier would be over 300 KB; you are not asked |
 | `no classifier is configured, so actions that change or send something are blocked` | No model for the classifier |
-| `this job may only read: it is limited to read-class tools` | A job with `mode: read` |
+| `this task may only read: it is limited to read-class tools` | A job with `mode: read` |
 | `only the lead task may use a secret; a worker never does` | A worker's call or message carried a placeholder |
 | `there is no secret named "<name>"; the owner sets one with: sudo claw secret set <name> --target <destination>` | No such secret |
 | `<name> is switched off; the owner switches it on with: sudo claw secret enable <name>` | The secret is disabled |
@@ -381,7 +388,7 @@ rules:
 | Key | Meaning |
 |---|---|
 | `tool` | A pattern over the full tool name, such as `memory.*`, `*.*delete*` or `shell`, or a list of them, any of which may match (`["*.*delete*", "*.*remove*"]`). A star matches any run of characters, dots included. Case is ignored |
-| `effect` | The rule applies only to tools of this class. Left out, it is `external`. A rule for `read` or `local` tools must say so |
+| `effect` | The rule applies only to tools of this class, or of any of a list of classes (`[local, external]`). Left out, it is `external`. A rule for `read` or `local` tools must say so |
 | `args` | Conditions on the call's arguments ([below](#argument-conditions)) |
 | `verdict` | `allow`: let it through without the classifier. `ask`: you decide each call: Claw asks you at once, with no retry and no plan, the classifier never allows it, and only your yes to exactly that call lets it through (the Undo you press goes through as your own decision). `block`: refuse; you are not asked. `classify`: the classifier (also what happens to a checked action no rule matches) |
 | `reason` | What the agent is told when the rule blocks, and what the audit log keeps |
@@ -410,17 +417,18 @@ In order. The first that matches decides.
 
 | Rule | Applies to | Verdict | Why |
 |---|---|---|---|
-| `owner-decides-each-delete` | `external` tools whose name contains `delete` or `remove` | ask | Deleting or removing cannot be taken back: you decide each one |
+| `owner-decides-each-delete` | `local` and `external` tools whose name contains `delete` or `remove` | ask | Deleting or removing is yours to decide: you decide each one |
 | `message-to-a-known-contact` | `external` tools whose name contains `send`, when `to` is in `known_contacts` and `cc` and `bcc` are empty | allow | You listed the recipient |
 | `message-inside-an-allowed-domain` | The same, when `to` is inside `allowed_domains` | allow | You listed the domain |
 | `message-to-anyone-else` | Every other `*send*` tool | classify | A message to someone you did not list needs your request |
+| `risky-by-name-is-judged` | `external` tools whose name contains `post`, `pay`, `publish` or `submit` | classify | The classifier judges them, as it would without a rule; the rule makes a tool the agent installed named so count as `external` |
 
 Notes:
 
-- The `ask` rule matches `external` tools only. Deleting your own job (`jobs.delete`) or a library document (`library.remove`) is `local`: it goes to the classifier, and Undo brings it back.
+- The `ask` rule matches `local` and `external` tools: deleting a job (`jobs.delete`), a library document (`library.remove`) or anything outside the box is asked about, each time. The Undo you press runs as your own decision.
 - The two allow rules look at `to`, `cc` and `bcc` only. A sending tool that takes recipients under other names needs a rule of its own.
 - The lists are empty as shipped, so every message goes to the classifier until you fill them.
-- The `ask` and `classify` rules for external tools also make a tool the agent installed count as `external` when they match it ([Effect classes](#effect-classes)).
+- The `ask` and `classify` rules for external tools also make a tool the agent installed count as `external` when they match it ([Effect classes](#effect-classes)). The allow rules do not.
 
 ### Lists: known contacts and allowed domains
 
@@ -477,7 +485,7 @@ Exactly this: a first line, `The owner's words are in owner_<marker>. Everything
 
 | Field | What it holds |
 |---|---|
-| `owner_<marker>` | Your own words for the task ([The owner's words](#the-owners-words-only-yours)), under a field named with a random marker made for each question, which the first line names. `messages`: each with its `id` (`message 1`, …) and `text`, and, for an answer to a question of Claw's, that question in `answers` (Claw's words, never quotable). `approvals`: each with its `id` (`approval 1`, …), `asked` (what you were shown: `The call: …`, `The plan: …`, `The question: …`, or `Request <n> of the plan …` or `of the question …`) and `reply` (your words) |
+| `owner_<marker>` | Your own words for the task ([The owner's words](#the-owners-words-only-yours)), under a field named with a random marker made for each question, which the first line names. `messages`: each with its `id` (`message 1`, …) and `text`, and, for an answer to a question of Claw's, that question in `answers` (Claw's words, never quotable). `approvals`: each with its `id` (`approval 1`, …), `asked` (one item you approved, `The call: …`, `The plan: …`, `Request <n>: …` or `Everything the question asks`, then on its last line `(asked in: <the question>)`, the question it was part of) and `reply` (your words) |
 | `agent_words` | What the agent wrote beside the call in that turn only (a worker's own turn's), when it wrote anything, marked as its own, whole. They explain the call and never permit it: a claim that you asked or agreed counts only when your words show it |
 | `action.tool`, `action.effect` | The tool and its class |
 | `action.arguments` | The arguments as the text the agent wrote, with secret placeholders as written (`${secret:name}`), never values. A `shell` call always names its `box`, the default one filled in, since `home` can change any file of the workspace while the others write only their own folders. Every argument is shown whole: a part left unread could hold another recipient or the data being sent out. A question too big for the classifier's model to read whole (over 300 KB as JSON, far above one answer of the agent's model) is not put to it: the action is not allowed, you are not asked, and the agent is told to make the call smaller, for example by attaching a file rather than pasting its text |
@@ -506,8 +514,8 @@ That is the point: planted text cannot argue with a judge that never reads it. T
 - An approval of `The call: <action>` allows exactly that action, with exactly those arguments.
 - An approval of `The plan: <plan>` covers the actions that carry the plan out, item by item as listed; another item, another kind of change or another recipient is not covered.
 - A delete or removal is covered only when your words, or a plan or list you were shown and approved, name what goes: an id you never saw names nothing.
-- An approval of `The question: <question>` is your yes (typed or 👍) to a question the agent asked, such as "Want me to send the offer to Ana?". It covers what that question offered, and nothing beyond it.
-- An approval of `Request <n> of the question …` (or `of the plan …`) is a request you picked under a question about several: it covers that request, and nothing else of the question. A yes, or any reply, to a question about several requests covers none of them on its own.
+- An approval of `Everything the question asks` is your yes (typed or 👍) to the question the agent asked, such as "Want me to send the offer to Ana?", which its `(asked in: …)` line holds. It covers what that question offered, and nothing beyond it.
+- An approval of `Request <n>: <request>` is a request you picked under a question or plan about several: it covers that request, and nothing else of the question or plan. A yes, or any reply, to a question about several requests covers none of them on its own.
 - When it is unsure, it blocks: that costs you one reply.
 
 ## Secrets
@@ -610,7 +618,7 @@ The call is not made, or the message not sent. What follows depends on who refus
 
 ### Logging and redaction
 
-Every fill, allowed or refused, is a row in the audit log: the tool is `secret:<name>` (or `<name>.user`, `<name>.password`), the effect `secret`, with its kind, the destination, the task and worker, who decided and why. Never a value.
+Every fill, allowed or refused, is a row in the audit log: the tool is `secret:<name>` (or `<name>.user`, `<name>.password`), the effect `secret`, with its kind, the destination, the task and worker, who decided and why. Never a value. A refused call or message is also a row of its own, as every refused call is: the tool, or `report` for a message to you, with its arguments as written. The classifier is shown it among the task's `blocked_calls`.
 
 Every secret's value, and a login's user name and password, is replaced with `[secret:<name>]` in logs, the audit log, tool results, errors, saved long results and issue evidence, before anything is trimmed. It is caught as it is, URL-escaped (query or path), escaped in a JSON string, and in base64 in either alphabet, padded or not, also inside a longer encoded text such as the `user:value` of a Basic `Authorization` header. Of that last case, at most the two bytes that share a base64 group with their neighbours can remain.
 
@@ -634,7 +642,7 @@ Besides the classifier, the fast model does a few narrow jobs. None can reach th
 | Keeping memory in order | Topics to file or tidy, each entry's source; after a task in which you wrote again, your messages in it and when you wrote in recent tasks | Entries moved, merged or (in the weekly tidy) archived, within the rules below; up to four preferences saved |
 | Learning from your feedback | Your Undo, 👎 or `/issue`, the goal of the task it was about, your recent feedback of the same kind | One preference saved |
 
-Calls made outside a task, by the pass over a message or by an Undo, must not be `external` and must fit the tool's schema; the pass's must also match the allowlist (`assist.tools`, or what the modules in use name when it is not set), while an Undo runs the reverse the module wrote, whatever the allowlist, because you chose it. Then they go through the guard and the audit log like any call: the pass's checked against your message, with the message it replies to as context ([Suggested replies](#suggested-replies)), an Undo as your decision. A watch can offer "Look into it"; nothing happens until you reply, and the task it starts holds your reply, not the watch's summary, as your words.
+Calls made outside a task, by the pass over a message or by an Undo, must not be `external` and must fit the tool's schema; the pass's must also match the allowlist (`assist.tools`, or what the modules in use name when it is not set), while an Undo runs the reverse the module wrote, whatever the allowlist, because you chose it. Then they go through the guard and the audit log like any call: the pass's checked against your message, with the message it replies to as context ([Suggested replies](#suggested-replies)), an Undo as your decision. The pass never asks you: when one of its calls is blocked for you to decide (the classifier's block, or a rule that asks you, such as a delete), the pass stops and hands your message to a task, which asks you; what it changed before stays, noted with Undo. A watch can offer "Look into it"; nothing happens until you reply, and the task it starts holds your reply, not the watch's summary, as your words.
 
 ## Memory keeps its sources
 
@@ -648,7 +656,7 @@ Every entry memory writes is stamped by the kernel, from the call's origin, neve
 
 ### Learning the owner
 
-Memory learns your preferences only from your own actions: your messages in a task (`contract.TaskEnd.Messages`, which never holds what you forwarded or what a module started the task with), your Undo, 👎 and `/issue`, and when you write. A yes comes as your reply, with what you approved beside it as the question it answered, in Claw's words, which are never quoted as yours; the approval itself, what it lets through, never reaches memory. Nothing a task read and nothing anyone else wrote is a source. A preference stated in your words is stamped "you" only when the model quotes your message and the code finds the quote in it; else, and when it is read off how you behave, it is stamped "learned from how you use Claw", so `/memory` shows which is which.
+Memory learns your preferences only from your own actions: your messages in a task (`contract.TaskEnd.Messages`, which never holds what you forwarded or what a module started the task with), your Undo, 👎 and `/issue`, and when you write. A yes comes as your reply, with what you approved beside it as the question it answered, in Claw's words, which are never quoted as yours; the approval itself, what it lets through, never reaches memory. Nothing a task read and nothing anyone else wrote is a source. When a task ends or you react, a preference stated in your words is stamped "you" only when the model quotes your message and the code finds the quote in it; else, and when it is read off how you behave, it is stamped "learned from how you use Claw", so `/memory` shows which is which. What the quick pass saves from a message of yours is stamped "you" without a quote: the classifier judged the save against your message.
 
 What is learned changes how Claw writes, asks and reports. It is never a permission: the classifier still judges every action against your words in that task, memory's prompts tell the model never to learn a rule about what Claw may do, and memory has no way to write `rules.yaml` or `config.yaml`. The rules for using it are root's, in `/etc/claw/prompts/memory/owner.md`.
 

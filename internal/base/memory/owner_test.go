@@ -144,14 +144,14 @@ func TestATasteAnswerLandsUnderChoices(t *testing.T) {
 	question := "Do you want the offer as PDF or Word?"
 	p.plan = func(in organiseInput) organisePlan {
 		if in.Owner == nil || len(in.Owner.Messages) != 3 || in.Owner.Messages[1].Answers != question || in.Owner.Messages[1].AnsweredAfter != "5m0s" ||
-			in.Owner.Messages[2].Text != "yes" || in.Owner.Messages[2].Answers != "The question: Send it to Ana?" {
+			in.Owner.Messages[2].Text != "yes" || in.Owner.Messages[2].Answers != "Everything the question asks (asked in: Send it to Ana?)" {
 			t.Errorf("the question was shown %+v", in.Owner)
 		}
 		return organisePlan{Learned: []learnedEntry{{Text: "Offers go out as PDF", Section: sectionChoices, Said: true, Quote: "PDF"}}}
 	}
 	f.endWith(7, contract.OwnerMessage{Text: "draft the offer", At: morning},
 		contract.OwnerMessage{Text: "PDF", At: morning.Add(5 * time.Minute), Answers: question, Asked: morning},
-		contract.OwnerMessage{Text: "yes", At: morning.Add(6 * time.Minute), Answers: "The question: Send it to Ana?", Asked: morning.Add(5 * time.Minute)})
+		contract.OwnerMessage{Text: "yes", At: morning.Add(6 * time.Minute), Answers: "Everything the question asks\n(asked in: Send it to Ana?)", Asked: morning.Add(5 * time.Minute)})
 	if got := f.rawFile(PreferencesTopic); !strings.Contains(got, "## Choices\n- Offers go out as PDF <!-- preference; 2026-11-30; you -->") {
 		t.Errorf("preferences.md = %q", got)
 	}
@@ -170,7 +170,7 @@ func TestALearnedEntryIsTheOwnersOnlyWhenItQuotesTheirMessage(t *testing.T) {
 		}}
 	}
 	f.endWith(7, contract.OwnerMessage{Text: "summarise the feeds", At: morning},
-		contract.OwnerMessage{Text: "yes", At: morning.Add(time.Minute), Answers: "The plan: Remove the duplicate feeds."},
+		contract.OwnerMessage{Text: "yes", At: morning.Add(time.Minute), Answers: "The plan: Remove the duplicate feeds.\n(asked in: Claw's plan: Remove the duplicate feeds.)"},
 		contract.OwnerMessage{Text: "and keep it shorter", At: morning.Add(2 * time.Minute)})
 	got := f.rawFile(PreferencesTopic)
 	for _, want := range []string{

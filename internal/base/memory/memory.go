@@ -51,10 +51,6 @@ const (
 	// UnsortedTopic holds what was saved without a topic, until the next
 	// organise pass files it.
 	UnsortedTopic = "unsorted"
-	// legacyGlobal is the note of loose lines that earlier versions kept.
-	// Its lines move to UnsortedTopic when memory opens, and the name is
-	// still understood wherever a topic is named.
-	legacyGlobal = "global"
 )
 
 const (
@@ -88,7 +84,7 @@ type Memory struct {
 	wake chan struct{}
 	// organising lets one organise pass run at a time.
 	organising sync.Mutex
-	// config is the settings file; nil means the defaults.
+	// config is the settings file.
 	config *settings.File[Settings]
 }
 
@@ -106,23 +102,19 @@ type Line struct {
 // source in words.
 func (l Line) Display() string { return describe(l.Text) }
 
-// Open opens the memory kept in topicsDir, with its index at dbPath. Both
-// are created when missing. Notes of earlier versions are taken over
-// (migrate), and the index is brought up to date with the files.
-func Open(topicsDir, dbPath string) (*Memory, error) {
-	return openWith(topicsDir, dbPath, nil)
-}
-
-// openWith is Open with the settings file, read before the first sync.
+// openWith opens the memory kept in topicsDir, with its index at dbPath and
+// its settings file, read before the first sync. Both are created when
+// missing; what unsorted holds is left for the next organise pass, and the
+// index is brought up to date with the files.
 func openWith(topicsDir, dbPath string, config *settings.File[Settings]) (*Memory, error) {
 	db, err := store.Open(dbPath, migrations)
 	if err != nil {
 		return nil, err
 	}
 	m := &Memory{dir: topicsDir, db: db, now: time.Now, unfiled: map[string]waiting{}, wake: make(chan struct{}, 1), config: config}
-	if err := m.migrate(); err != nil {
+	if err := m.fileUnsorted(); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("taking over the notes in %s: %w", topicsDir, err)
+		return nil, fmt.Errorf("reading the unsorted topic in %s: %w", topicsDir, err)
 	}
 	if err := m.sync(); err != nil {
 		db.Close()
@@ -134,43 +126,16 @@ func openWith(topicsDir, dbPath string, config *settings.File[Settings]) (*Memor
 // Close releases the index. The topics need no closing.
 func (m *Memory) Close() error { return m.db.Close() }
 
-// migrate takes over the global note of earlier versions: its lines, stamps
-// and all, join the unsorted topic, and the note goes. The profile, the
-// preferences and the notes of chats are topics already. Whatever is
-// unsorted is filed by the next organise pass.
-//
-// Unsorted is written before the old note is removed, and a line it holds
-// already is not added twice, so a crash in between loses nothing and
-// doubles nothing.
-func (m *Memory) migrate() error {
+// fileUnsorted leaves what unsorted holds for the next organise pass.
+func (m *Memory) fileUnsorted() error {
 	root, err := m.openDir()
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	old, err := m.readTopicIn(root, legacyGlobal)
-	if err != nil {
-		return err
-	}
 	unsorted, err := m.loadTopicIn(root, UnsortedTopic)
 	if err != nil {
 		return err
-	}
-	if old != "" {
-		global := parseTopic(legacyGlobal, old)
-		for _, s := range global.sections {
-			for _, entry := range s.entries {
-				if !unsorted.holds(entry) {
-					unsorted.add(s.heading, entry)
-				}
-			}
-		}
-		if err := writeTopicIn(root, unsorted); err != nil {
-			return err
-		}
-		if err := root.Remove(legacyGlobal + topicExt); err != nil {
-			return err
-		}
 	}
 	if unsorted.count() > 0 {
 		m.markUnfiled(0, UnsortedTopic)

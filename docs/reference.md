@@ -13,13 +13,14 @@ Copyable examples of every file are in the `claw-guide` skill's `templates/` fol
 5. [SKILL.md](#skillmd)
 6. [Job file](#job-file)
 7. [Secret requests](#secret-requests)
-8. [Built-in tools](#built-in-tools)
-9. [Core tools](#core-tools)
-10. [rules.yaml](#rulesyaml)
-11. [Prompt files](#prompt-files)
-12. [Module settings](#module-settings)
-13. [Kernel settings](#kernel-settings)
-14. [Fixed limits](#fixed-limits)
+8. [Receipts](#receipts)
+9. [Built-in tools](#built-in-tools)
+10. [Core tools](#core-tools)
+11. [rules.yaml](#rulesyaml)
+12. [Prompt files](#prompt-files)
+13. [Module settings](#module-settings)
+14. [Kernel settings](#kernel-settings)
+15. [Fixed limits](#fixed-limits)
 
 ## Ability manifest
 
@@ -91,7 +92,7 @@ effects: {default: read, save_draft: local, send: external}
 
 A tool's effect is its own entry, else `default`, else `rules.yaml`'s `default_effect`. A manifest installed with no `effects` at all gets them proposed from the server's hints: `readOnlyHint` gives `read`, `destructiveHint: false` gives `local`, the rest `external`.
 
-The classes of an ability the agent installed are its own claim, so the guard does not take them as they are: none of its tools counts as `read` (at least `local`), and a tool whose name contains `send`, `post`, `pay`, `delete`, `remove`, `publish` or `submit`, or that a rule for external tools with the verdict `block` or `classify` matches, counts as `external`. What you installed yourself (`claw abilities add`, a protected ability, what ships) keeps the classes it declares.
+The classes of an ability the agent installed are its own claim, so the guard does not take them as they are: none of its tools counts as `read` (at least `local`), and a tool that a rule for external tools with the verdict `ask`, `block` or `classify` matches counts as `external`: as shipped, one whose name contains `send`, `post`, `pay`, `delete`, `remove`, `publish` or `submit` ([security.md: The shipped rules](security.md#the-shipped-rules)). What you installed yourself (`claw abilities add`, a protected ability, what ships) keeps the classes it declares.
 
 ### Secrets in a manifest
 
@@ -428,7 +429,7 @@ The binary holds no job: a shipped job's schedule and prompt change in its file 
 | `relevant` | Worth telling the owner: `summary` is posted, offering the reply **Look into it** |
 | `urgent` | The post notifies |
 | `done` | The watch's `until` is met: the watch ends (never a job without `until`, never a protected job) |
-| `needs_run` | A full run starts, with the check's output in its goal; its actions are checked against the request that made the job, never against the goal |
+| `needs_run` | A full run starts, with the check's output in its goal and the check's calls first in its `_Ran:_` line; its actions are checked against the request that made the job, never against the goal |
 | `summary` | What is posted; empty with `relevant` means a full run |
 
 A failing judgement also starts a full run. A check that fails files an issue and starts a full run, which does the job without the check, then at most once every 6 hours while it keeps failing.
@@ -473,6 +474,60 @@ Each entry's name stands on a `name:` line of its own, as above: the installer r
 ### The request files
 
 `/var/lib/claw/secret-requests/<name>`, one JSON file per secret: `name`, `kind` (`secret` or `login`), `targets`, `description` (optional), `user` (optional, a login's only). The folder is the `claw` user's, mode 700. Who asked is not in the file: it is the account that owns it, root (a block's installer, or the owner with `claw secret request`) or `claw` (Claw, `system.request_secret`). Only a plain file of its own name, linked nowhere else, is read, and only through the folder itself, never a link put in its place. Its description, user name and targets are printable text on one line: setup shows them on your terminal, and a control character could redraw what it shows. Root's installer replaces a request of the same name; Claw only adds one, never changes or removes a request.
+
+## Receipts
+
+A receipt is what an installer placed on the host, written down so that exactly that, and nothing else, can be taken away again: by an update that no longer ships it, or by an uninstall. There are two kinds, kept the same way by one package, `internal/receipt`:
+
+| Receipt | Written by | Read by |
+|---|---|---|
+| `/var/lib/claw/blocks/<block>.installed`, one per block | `blocks/install`, through `claw receipt write` | a reinstall (what the block no longer ships), `blocks/uninstall` (`claw receipt list`, `remove`, `forget`), `claw doctor`, `claw secret setup` (which block asked for a secret) |
+| `/var/lib/claw/bootstrap/installed`, Claw's own files in `/etc/claw` | every `claw bootstrap` | `claw bootstrap --update` (what this version no longer ships), `claw bootstrap --remove` |
+
+### The format
+
+A text file, one entry per line, its fields separated by a tab:
+
+```
+# blocks/install notes, 2026-12-07T05:31:22+02:00: what it placed (internal/receipt)
+skill	/etc/claw/skills/notes-guide
+job	/etc/claw/jobs/notes-daily.yaml	3f6c…e1a2
+kept-job	/etc/claw/jobs/notes-weekly.yaml
+secret	notes_token
+```
+
+| Field | What |
+|---|---|
+| 1, what | the kind of entry, below |
+| 2, path | where it is on the host, an absolute path with no `.`, `..` or doubled slash; for `secret`, the secret's name |
+| 3, checksum | optional: the SHA-256 of the file as it was installed, in hex. Only a file with one is checked before it is removed: one that changed since is the owner's, and stays |
+
+A line that starts with `#` is a comment; the installer writes one at the top saying who wrote it and when. Every run replaces the whole file.
+
+### The kinds of entry
+
+| What | In | Path | Checksum | Removed |
+|---|---|---|---|---|
+| `box` | a block's | `/etc/claw/boxes/<block>`, its own box | no | whole |
+| `step` | a block's | `/etc/claw/boxes/<box>/recipe.d/<block>.sh`, its step in one of Claw's boxes | no | yes |
+| `step-files` | a block's | `/etc/claw/boxes/<box>/recipe.d/<block>`, the files that step installs from | no | whole |
+| `box-part` | a block's | `/etc/claw/boxes/<box>/box.d/<block>.yaml`, its part of that box's contract | no | yes |
+| `skill` | a block's | `/etc/claw/skills/<skill>` | no | whole |
+| `job` | a block's | `/etc/claw/jobs/<job>.yaml` | yes | while unchanged |
+| `ability` | a block's | `/etc/claw/abilities/<block>.yaml` | yes | while unchanged |
+| `kept-job`, `kept-ability` | a block's | as `job`, `ability`: one the owner had, which the installer found different and kept | no | never: the owner's |
+| `secret` | a block's | a secret's name: one its ability names or its `secrets.yaml` asks for | no | never: it may serve something else too; `blocks/uninstall` prints the command |
+| `file` | bootstrap's | a file inside `/etc/claw` that bootstrap installed and that still holds what it shipped | yes | while unchanged |
+| `folder` | bootstrap's | a folder inside `/etc/claw` that bootstrap made | no | once empty |
+
+Bootstrap's receipt never lists the files the owner edits (`config.yaml`, `rules.yaml`, `litellm.yaml`, the kernel's and the modules' settings, the jobs), a shipped file it found different and left alone, or `/etc/claw` itself. A plain bootstrap keeps listing what this version no longer ships; `--update` removes it.
+
+### When a receipt is used
+
+- **Trusted only when root's alone.** The receipt and its folder belong to root, neither is a link, the folder is mode 700 and no one else may write the file (the installers write 700 and 600). `/var/lib/claw` around them is the kernel's user's, so anything else is refused: `… is not root's alone, so it is not trusted`.
+- **Every entry checked first.** Each entry must be one its installer writes, at a place it writes it (the table above). One that is not, such as a `skill` outside `/etc/claw/skills` or a path with `..`, makes the whole receipt unused, before anything is removed: `… lists "<entry>", which is not something … writes`.
+- **Removal.** What is removed: an entry of the installer's own, gone from what it ships now (an update or a reinstall), or every one of them (an uninstall, `--remove`), files before the folders that hold them. A file with a checksum is removed only while it matches; otherwise it is kept and named, with the `sudo rm` that removes it anyway. `--dry-run` says what it would do and changes nothing.
+- **Without a receipt nothing is removed.** `blocks/uninstall` refuses until `sudo claw install <block>` writes one; bootstrap writes its own at its next run, and what an older version left in `/etc/claw` before that stays.
 
 ## Built-in tools
 
@@ -546,7 +601,7 @@ Code: `internal/base/issues/tools.go`.
 | `report_issue` | read | `kind` (required), `summary` (required), `where`, `evidence`, `suggested_fix` | The same problem again raises the count of the known issue |
 | `list` | read | `status`: `open` (default), `fixed`, `ignored`; `limit` 1–100 (default 20); `since_hours` | |
 
-`kind` is one of `tool-failure`, `timeout`, `missing-ability`, `skill-gap`, `false-block`, `cost-spike`, `user-flagged`. A site that refuses access is a `tool-failure`; issues earlier versions stored as `site-blocked` read as `tool-failure`. No tool closes an issue: that is the owner's.
+`kind` is one of `tool-failure`, `timeout`, `missing-ability`, `skill-gap`, `false-block`, `cost-spike`, `user-flagged`. A site that refuses access is a `tool-failure`. No tool closes an issue: that is the owner's.
 
 ### system
 
@@ -634,7 +689,7 @@ A rule:
 |---|---|---|
 | `name` | no | Shown in the audit log when there is no `reason`; the doctor matches shipped rules by it |
 | `tool` | yes | A pattern over `ability.tool` (or `shell`, `files`, …), or a list of patterns, any of which may match; `*` matches anything; case is ignored |
-| `effect` | no | `read`, `local` or `external`; left out, `external` |
+| `effect` | no | `read`, `local` or `external`, or a list of them; left out, `external` |
 | `args` | no | Conditions, all of which must hold: `"pattern"`, `{regex}`, `{in}`, `{not_in}`, `{domain_in}`, `{domain_not_in}` (each naming a list), `{empty: true/false}` |
 | `verdict` | yes | `allow`, `ask`, `block` or `classify` |
 | `reason` | no | What the agent is told on a block |
@@ -671,7 +726,7 @@ Instructions in `/etc/claw/prompts`, root's: Claw's own at its top, and each bui
 
 `claw doctor` fails when one of these files is missing.
 
-What the agent reads after a block, after the owner answers a question about one (or a `needs_you` question), and when the result check flags a change is no prompt file: the code writes what happened, as facts ("Blocked: <call> was not allowed. <reason>", "The owner said no to your plan. Nothing blocked was done.", "The result check flags: <change>, because <why>. Undo: <calls>."), and `system.md` says how to go on. Each rule it states for these flows is also enforced by the code ([architecture.md](architecture.md)).
+What the agent reads after a block, after the owner answers a question about one (or a `needs_you` question), and when the result check flags a change is no prompt file: the code writes what happened, as facts ("Blocked: <call> was not allowed. <reason>", "The owner said no. Nothing asked about was done.", "The result check flags: <change>, because <why>. Undo: <calls>."), and `system.md` says how to go on. Each rule it states for these flows is also enforced by the code ([architecture.md](architecture.md)).
 
 ## Module settings
 

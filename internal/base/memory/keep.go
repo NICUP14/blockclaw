@@ -4,10 +4,10 @@ package memory
 // the fast model, asked in the module's thread (events.go).
 //
 // keep reads the turns of a task that are about to be compacted and saves
-// what is worth remembering from them, as that task would have: an entry is
-// stamped "task N", or "read in task N" when the task had read an e-mail,
-// page or file, and it is never the owner's words, the profile or the
-// preferences. What it saves is organised when the task ends.
+// what is worth remembering from them: an entry is stamped "read in task
+// N", as the turns may hold an e-mail, page or file the task read, and it
+// is never the owner's words, the profile or the preferences. What it
+// saves is organised when the task ends.
 //
 // learn reads the owner's feedback on a task (an Undo, a result they
 // disliked, a note on what was wrong) together with the recent feedback of
@@ -18,15 +18,11 @@ package memory
 // act; the task's goal shown with it is context, never a source.
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"blockclaw/internal/contract"
-	"blockclaw/internal/guard"
 	"blockclaw/internal/provider"
 	"blockclaw/internal/textutil"
 )
@@ -97,23 +93,15 @@ func (m *Memory) keep(ctx context.Context, turns contract.Compaction) error {
 		return err
 	}
 
-	// Saved as read in the task: the turns hold whatever the task read.
-	origin := fromTurns(guard.WithOrigin(ctx, guard.Origin{TaskID: turns.TaskID, Chat: turns.Chat}))
-	saved := 0
-	entries := m.limits().Keep.Entries
+	var lessons []lesson
 	for _, entry := range answer.Entries {
-		if saved == entries {
-			break
-		}
 		if name := topicName(entry.Topic); isFixed(name) || entry.Kind == KindProfile || entry.Kind == KindPreference {
 			continue // the owner's own topics take only the owner's words
 		}
-		args, _ := json.Marshal(map[string]string{"text": entry.Text, "topic": entry.Topic, "section": entry.Section, "kind": entry.Kind})
-		result, err := m.Call(origin, "save", args)
-		if err == nil && !result.IsError && strings.HasPrefix(result.Text(), "Remembered") {
-			saved++
-		}
+		lessons = append(lessons, lesson{Text: entry.Text, Topic: entry.Topic, Section: entry.Section, Kind: entry.Kind})
 	}
+	// Saved as read in the task: the turns hold whatever the task read.
+	saved := m.rememberAll(from{task: turns.TaskID, read: true}, lessons, m.limits().Keep.Entries)
 	if saved > 0 {
 		m.host.Logger().Info("kept what a task learned before its turns were compacted", "task", turns.TaskID, "entries", saved)
 	}
@@ -182,7 +170,7 @@ func (m *Memory) learn(ctx context.Context, feedback contract.Feedback) error {
 	if feedback.Kind == contract.FeedbackNote {
 		words = []string{feedback.Note}
 	}
-	m.saveLearned(ctx, []learnedEntry{{Text: answer.Preference, Section: answer.Section,
+	m.saveLearned([]learnedEntry{{Text: answer.Preference, Section: answer.Section,
 		Said: answer.Said, Quote: answer.Quote}}, words)
 	return nil
 }
@@ -202,39 +190,16 @@ func currentKind(kind string) string {
 
 // readHeard returns the feedback kept, oldest first.
 func (m *Memory) readHeard() []heard {
-	file, err := os.Open(filepath.Join(m.host.Dir(), feedbackFile))
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-	var all []heard
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(nil, 1<<20)
-	for scanner.Scan() {
-		var h heard
-		if json.Unmarshal(scanner.Bytes(), &h) == nil {
-			h.Kind = currentKind(h.Kind)
-			all = append(all, h)
-		}
+	all := readLines[heard](filepath.Join(m.host.Dir(), feedbackFile))
+	for i := range all {
+		all[i].Kind = currentKind(all[i].Kind)
 	}
 	return all
 }
 
 // keepHeard keeps the latest keep.feedback_kept pieces of feedback.
 func (m *Memory) keepHeard(all []heard) {
-	path := filepath.Join(m.host.Dir(), feedbackFile)
-	all = all[max(0, len(all)-m.limits().Keep.FeedbackKept):]
-	var out strings.Builder
-	for _, h := range all {
-		line, _ := json.Marshal(h)
-		out.Write(append(line, '\n'))
-	}
-	temporary := path + ".tmp"
-	err := os.WriteFile(temporary, []byte(out.String()), 0o600)
-	if err == nil {
-		err = os.Rename(temporary, path)
-	}
-	if err != nil {
+	if err := keepLines(filepath.Join(m.host.Dir(), feedbackFile), all, m.limits().Keep.FeedbackKept); err != nil {
 		m.host.Logger().Warn("could not keep the owner's feedback", "error", err)
 	}
 }

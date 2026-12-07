@@ -167,6 +167,8 @@ func TestParseRulesRejectsMistakes(t *testing.T) {
 		{"empty tool list", "rules:\n  - {name: x, tool: [], verdict: allow}\n", `rule "x": tool is required`},
 		{"empty pattern in a list", "rules:\n  - {name: x, tool: [a.b, ''], verdict: allow}\n", `rule "x": a tool pattern is empty`},
 		{"tool that is no pattern", "rules:\n  - {name: x, tool: {a: b}, verdict: allow}\n", "tool must be a pattern or a list of patterns"},
+		{"a bad effect in a list", "rules:\n  - {name: x, tool: a.b, effect: [local, big], verdict: allow}\n", `rule "x": unknown effect "big"`},
+		{"effect that is no effect", "rules:\n  - {name: x, tool: a.b, effect: {a: b}, verdict: allow}\n", "effect must be an effect or a list of effects"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -207,5 +209,22 @@ rules:
 	purge := mustRules(t, "rules:\n  - {tool: [\"*.*wipe*\", \"*.*purge*\"], verdict: ask}\n")
 	if got := purge.Unvouched("drive", "purge_cache", Local); got != External {
 		t.Errorf("an installed tool the list names counts as %s, want external", got)
+	}
+}
+
+// A rule's effect may be a list: it then decides for tools of any of those
+// classes, and for no other.
+func TestARuleWithSeveralEffectsMatchesAnyOfThem(t *testing.T) {
+	rules := mustRules(t, `
+rules:
+  - name: owner-decides-each-delete
+    tool: "*.*delete*"
+    effect: [local, external]
+    verdict: ask
+`)
+	for effect, want := range map[Effect]bool{Local: true, External: true, Read: false} {
+		if got := rules.Match(Action{Tool: "jobs.delete", Effect: effect}) != nil; got != want {
+			t.Errorf("Match(jobs.delete, %s) = %v, want %v", effect, got, want)
+		}
 	}
 }

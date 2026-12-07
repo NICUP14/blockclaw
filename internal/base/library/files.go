@@ -69,17 +69,11 @@ func (l *Library) toolAdd(raw json.RawMessage) (contract.Result, error) {
 		return toolcall.Result("", err)
 	}
 	result := contract.TextResult(fmt.Sprintf("Added %s: %s, %d characters. Find a section with search or outline; section ids are \"%s#N\".",
-		doc.Name, plural(doc.Sections, "section"), doc.Chars, doc.Name))
+		doc.Name, toolcall.Plural(doc.Sections, "section"), doc.Chars, doc.Name))
 	if !existed {
-		result.Reverse = []contract.Call{call("remove", map[string]any{"document": doc.Name})}
+		result.Reverse = []contract.Call{toolcall.Call(Name, "remove", map[string]any{"document": doc.Name})}
 	}
 	return result, nil
-}
-
-// call writes down a call to one of the library's own tools.
-func call(tool string, args map[string]any) contract.Call {
-	encoded, _ := json.Marshal(args)
-	return contract.Call{Tool: Name + "." + tool, Args: encoded}
 }
 
 // gather opens and checks the files an add brings into the library: the
@@ -360,8 +354,8 @@ func (l *Library) toolRemove(raw json.RawMessage) (contract.Result, error) {
 	if err := l.dropDocument(doc.Name); err != nil {
 		return contract.Result{}, err
 	}
-	result := contract.TextResult(fmt.Sprintf("Removed %s and its %s from the library.", doc.Name, plural(doc.Sections, "section")))
-	result.Reverse = []contract.Call{call("restore", map[string]any{"removed": id})}
+	result := contract.TextResult(fmt.Sprintf("Removed %s and its %s from the library.", doc.Name, toolcall.Plural(doc.Sections, "section")))
+	result.Reverse = []contract.Call{toolcall.Call(Name, "restore", map[string]any{"removed": id})}
 	return result, nil
 }
 
@@ -414,8 +408,8 @@ func (l *Library) toolRestore(raw json.RawMessage) (contract.Result, error) {
 	if err != nil {
 		return toolcall.Result("", err)
 	}
-	result := contract.TextResult(fmt.Sprintf("Put %s back into the library: %s, %d characters.", doc.Name, plural(doc.Sections, "section"), doc.Chars))
-	result.Reverse = []contract.Call{call("remove", map[string]any{"document": doc.Name})}
+	result := contract.TextResult(fmt.Sprintf("Put %s back into the library: %s, %d characters.", doc.Name, toolcall.Plural(doc.Sections, "section"), doc.Chars))
+	result.Reverse = []contract.Call{toolcall.Call(Name, "remove", map[string]any{"document": doc.Name})}
 	return result, nil
 }
 
