@@ -1,0 +1,17 @@
+# The web box: a real desktop browser on a virtual display, with a
+# persistent profile so sites see an ordinary browser and logins survive.
+# It is a virtual machine because a browser is the part of the boxes
+# most exposed to hostile content.
+# Its contract: what the box is for, its tool's description, and
+# the skills that go with its tools.
+description: Read and use web pages, and search, in a real browser
+skills: [browse, web-guide]
+type: vm
+image: images:debian/13
+internet: true
+cpu: 2
+memory: 4GiB
+disk: 20GiB
+# The remote view (noVNC) is offered on the host's 127.0.0.1:6080, the
+# same address whatever the VM's own; see the web-guide skill.
+expose: [6080]

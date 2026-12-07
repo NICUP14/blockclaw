@@ -1,0 +1,1 @@
+The conversation is getting long. Write a summary that will replace it: what was asked, what has been done and found (with sources), every file created and where, what is still to do, and anything the owner said along the way. If you keep a plan (plan.md in the task's folder), name it and say which of its steps are done since you last updated it. Write only the summary.

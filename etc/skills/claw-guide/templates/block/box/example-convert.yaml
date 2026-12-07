@@ -1,0 +1,9 @@
+# A server in the block's box. Fields: ../../box-manifest.yaml.
+# The url's host is the box's name, which the kernel replaces with the
+# instance's address.
+name: example-convert
+description: Convert example files to PDF in the example box
+transport: {kind: http, url: "http://example:8080/mcp"}
+effects:
+  default: local
+  inspect: read

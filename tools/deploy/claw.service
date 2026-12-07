@@ -1,0 +1,70 @@
+# /etc/systemd/system/claw.service
+#
+# The claw kernel. It runs as the unprivileged user claw and is a
+# system unit on purpose: nothing the host executes may live in that user's
+# home, which is the agent's workspace.
+[Unit]
+Description=Claw kernel
+After=network-online.target incus.socket incus-user.socket claw-offline-net.service claw-litellm.service
+Wants=network-online.target incus-user.socket claw-offline-net.service claw-litellm.service
+
+[Service]
+Type=notify
+User=claw
+Group=claw
+SupplementaryGroups=incus
+ExecStart=/usr/local/bin/claw run
+
+# Never deadlock: the kernel pings twice per interval while its core
+# answers; when it stops, systemd restarts it and tasks resume from their
+# last completed step.
+WatchdogSec=60
+Restart=always
+RestartSec=2
+TimeoutStopSec=30
+
+# Secrets: every credential named claw.* in /etc/credstore.encrypted is
+# decrypted, with the machine's TPM and host key (or the host key alone,
+# where there is no TPM), for this service only and placed in a private
+# directory. There are no environment files.
+ImportCredential=claw.*
+
+# The kernel's own home is its state folder, not the workspace, so nothing
+# the agent writes (dotfiles, client configuration) is ever read by it.
+Environment=HOME=/var/lib/claw
+
+# Filesystem split: read-only everywhere except the workspace and the
+# state folder; other users' homes are not visible at all.
+RuntimeDirectory=claw
+RuntimeDirectoryMode=0750
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindPaths=/home/claw
+ReadWritePaths=/home/claw /var/lib/claw
+PrivateTmp=yes
+UMask=0022
+
+# The same path rules, enforced by the kernel's security module.
+AppArmorProfile=claw
+
+# Nothing here needs privileges, and nothing the kernel runs may gain any:
+# it runs only the incus client, which stays in the kernel's profile.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,6 @@
+# Its part of the protected box's contract, where its server runs: a
+# drop-in of that box's box.yaml, installed by blocks/install
+# as /etc/claw/boxes/protected/box.d/mail.yaml. Its description
+# follows the box's own, after "Mail:"; its skills join the box's.
+description: read, search and draft e-mail in the owner's mailbox; never sends
+skills: [mail-guide]

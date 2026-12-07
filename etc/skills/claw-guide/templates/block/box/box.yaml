@@ -1,0 +1,7 @@
+# The block's box, named after the block. Fields:
+# ../../box.yaml.
+description: What the block's tools are for, in one line
+skills: [example-guide]
+type: container
+image: images:debian/13
+internet: false

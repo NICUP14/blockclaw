@@ -1,0 +1,39 @@
+#!/bin/sh
+# Starts the model gateway. Each secret its configuration names as
+# os.environ/NAME is read from the credentials systemd decrypted for this
+# service and passed as NAME. systemd loads only those secrets whose
+# targets include the gateway (the unit's credentials.conf drop-in, written
+# from the same file), and this script reads no other.
+#
+# A sealed secret is a small JSON document (the value, its targets, and
+# whether it is switched off); the gateway's own Python unwraps it and
+# passes the value on only if its targets include the gateway and it is
+# switched on.
+set -eu
+config=/etc/claw/litellm.yaml
+python=/usr/local/lib/claw/litellm/venv/bin/python
+unwrap='
+import json, sys
+data = open(sys.argv[1], encoding="utf-8").read()
+try:
+    sealed = json.loads(data)
+except ValueError:
+    sealed = None
+if not isinstance(sealed, dict) or sealed.get("claw_secret") != 1:
+    sys.exit(3)
+if sealed.get("disabled") or sealed.get("kind") != "secret" or "gateway" not in sealed.get("targets", []):
+    sys.exit(3)
+sys.stdout.write(sealed["value"])
+'
+for name in $(sed 's/#.*//' "$config" | grep -o 'os\.environ/[A-Za-z0-9_]*' | cut -d/ -f2 | sort -u); do
+    secret=$(printf '%s' "$name" | tr 'A-Z' 'a-z')
+    file="${CREDENTIALS_DIRECTORY:-/nonexistent}/claw.$secret"
+    if [ ! -r "$file" ]; then
+        echo "the secret for ${name} is not set, or not handed to the gateway: sudo claw secret set $secret --target gateway" >&2
+    elif value=$("$python" -I -c "$unwrap" "$file"); then
+        export "$name=$value"
+    else
+        echo "the secret $secret is not for the gateway, is switched off, or is not a sealed secret: sudo claw secret target $secret gateway, sudo claw secret enable $secret, or set it again with sudo claw secret set $secret --target gateway" >&2
+    fi
+done
+exec /usr/local/lib/claw/litellm/venv/bin/litellm --config "$config" --host 127.0.0.1 --port 4000

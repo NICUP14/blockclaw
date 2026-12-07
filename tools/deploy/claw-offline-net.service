@@ -1,0 +1,22 @@
+# /etc/systemd/system/claw-offline-net.service
+#
+# Keeps boxes without internet access off the internet and the LAN:
+# nothing is routed to or from their bridge, and the host answers them only
+# a request for an address. Connections the host opens to an instance are
+# not routed and their answers are let in, so the kernel's link to its
+# tools stays.
+[Unit]
+Description=Claw: no routing for the offline boxes network
+Before=claw.service
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# nft by name: systemd finds it in /usr/sbin (Debian, Ubuntu) or /usr/bin
+# (Arch).
+ExecStart=nft --file /etc/claw/offline.nft
+ExecStop=nft delete table inet claw
+
+[Install]
+WantedBy=multi-user.target

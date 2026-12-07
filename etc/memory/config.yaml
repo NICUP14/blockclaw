@@ -1,0 +1,126 @@
+# Memory's settings. Every value here is the default: change one, and
+# Claw uses it from the next use on, without a restart. A key left out,
+# or the whole file, means the default. A file with an unknown key or a
+# bad value is not used: the last good settings stay, and claw doctor
+# says what is wrong. Numbers must be above zero unless said otherwise;
+# durations are written like 30m or 168h.
+
+# What every task is shown of memory, in characters.
+shown:
+  # The index of topics in every task's background.
+  index_chars: 4000
+  # The chat's own topic in its background.
+  chat_topic_chars: 6000
+  # One topic recalled for a task's goal.
+  recall_topic_chars: 4000
+  # All recalled topics together (at least recall_topic_chars).
+  recall_chars: 12000
+  # The room below which no further topic is recalled: a topic cut to a
+  # few lines misleads more than it helps.
+  recall_least: 400
+
+# "The owner", at the top of every task, and what is learned about them.
+owner:
+  # Characters of the profile shown.
+  profile_chars: 1200
+  # Characters of the preferences shown.
+  preferences_chars: 2000
+  # The topics that come up most, named (0 names none).
+  topics: 6
+  # The most entries one task teaches about the owner.
+  learned_entries: 4
+  # The owner's messages kept in the log of when they write.
+  messages_kept: 120
+  # How many of them the model is shown (at most messages_kept).
+  messages_shown: 40
+  # Characters of one message as the model is shown it.
+  message_chars: 600
+
+# memory.search, and the recall at the start of a task.
+search:
+  # Entries returned when the call names no limit; also how many topics
+  # are recalled.
+  default: 8
+  # The most returned, whatever the call asks for.
+  most: 30
+  # Rows read to rank topics for a recall.
+  ranked_rows: 500
+  # How well, against the best (0 to 1), a topic holding only some of the
+  # words must match to be recalled.
+  some_words_share: 0.4
+  # How much more a match on a topic's title or description counts than
+  # one in its entries.
+  title_weight: 2
+
+# The agent's other memory tools.
+tools:
+  # Characters of one entry: a short fact. Anything longer is a document
+  # and belongs in a file or the library.
+  fact_chars: 1000
+  # The most entries one forget may delete; a request that matches more is
+  # too vague to be carried out safely.
+  forget_most: 5
+  # Entries listed when a forget is too vague.
+  forget_shown: 15
+  # Characters memory.read returns, so a long topic cannot flood the
+  # context.
+  read_chars: 8000
+  # Characters of the topic names quoted when a call names one that is
+  # not there.
+  topics_listed_chars: 600
+
+# Topic files.
+topics:
+  # The largest file read as a topic, in KiB; a larger one is refused, so
+  # a stray file never reaches a prompt.
+  most_kb: 4096
+  # Characters of a topic's title, as the organise pass names it.
+  title_chars: 80
+  # Characters of what a topic covers, as the organise pass writes it.
+  description_chars: 240
+
+# What is filed from a task's turns before they are summarised away, and
+# from the owner's feedback.
+keep:
+  # The shortest stretch of turns, in characters, worth a question.
+  least_chars: 400
+  # The most entries one stretch of turns adds.
+  entries: 8
+  # Characters of the index of topics the question shows.
+  index_chars: 4000
+  # Earlier feedback of the same kind shown with the new one (0 shows
+  # none; at most feedback_kept).
+  feedback_shown: 5
+  # Feedback kept for that.
+  feedback_kept: 30
+  # Characters of the owner's note kept with a piece of feedback.
+  note_chars: 1500
+  # Characters of the task's request kept with it.
+  goal_chars: 300
+
+# The pass that files what was saved into topics and sections.
+organise:
+  # Characters of entries one question shows; what does not fit waits for
+  # a later pass.
+  shown_chars: 16000
+  # Characters of the index of other topics it shows.
+  index_chars: 6000
+  # The answer's room, in tokens: a plan that names every entry.
+  answer_tokens: 8000
+  # Questions the pass after a task may ask; what did not fit waits.
+  after_task: 1
+  # Questions a pass over every topic may ask: the tidy, and the pass
+  # over what waits when Claw is idle.
+  tidy: 12
+  # How often, at most, every topic is tidied, when Claw is idle (at
+  # least 1h; 168h is a week).
+  tidy_every: 168h
+
+# /memory in chat.
+overview:
+  # The newest entries shown.
+  recent: 12
+  # The topics listed by name.
+  topics: 40
+  # How far back "learned lately" looks, in days.
+  recent_days: 30

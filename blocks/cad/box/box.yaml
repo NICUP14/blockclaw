@@ -1,0 +1,9 @@
+# The cad box: Open CAD Studio on a virtual display, driven through
+# the application's own MCP endpoint. It needs no outside network access.
+# Its contract: what the box is for, its tool's description, and
+# the skills that go with its tools.
+description: Make, change and export technical drawings in a CAD application
+skills: [cad-drafting, cad-guide]
+type: container
+image: images:debian/13
+internet: false

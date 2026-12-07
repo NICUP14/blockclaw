@@ -1,0 +1,17 @@
+# A protected ability: a server that receives a secret at
+# its start. It runs in Claw's protected box, installed there by
+# install.sh beside this file, from src/. Fields: ../ability.yaml.
+# The secret it names is asked for in secrets.yaml beside this file;
+# the owner sets it with: sudo claw secret setup
+name: example
+description: Read and update tickets in the example.com helpdesk
+box: protected
+secrets: [example_token]
+transport:
+  kind: stdio
+  command: /opt/example-mcp/node_modules/.bin/example-mcp
+  env:
+    EXAMPLE_TOKEN: ${secret:example_token}
+effects:
+  default: read
+  update_ticket: external

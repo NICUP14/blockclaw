@@ -1,0 +1,26 @@
+# An MCP server served inside a box: a disposable Incus
+# instance with no secrets and only the workspace shared. It lives beside
+# the box's box.yaml and recipe.sh, in
+# /etc/claw/boxes/<box>/<name>.yaml (a block's boxes/
+# folder installs there). The recipe installs the server and starts it as
+# a systemd unit (recipe.sh).
+#
+# A box manifest may name no secret: nothing credential-bearing ever
+# enters an instance.
+
+name: example
+description: Convert and inspect example files in the example box
+
+transport:
+  # http: the server listens inside the instance. The host part of url may
+  # be the box's name, which the kernel replaces with the instance's
+  # address. Here the box is called example.
+  kind: http
+  url: http://example:8080/mcp
+
+effects:
+  default: read
+  convert: local
+
+timeout: 5m
+probe: {tool: version}

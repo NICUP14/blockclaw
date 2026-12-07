@@ -1,0 +1,36 @@
+# Protected ability: root's, in /etc/claw/abilities. Its server runs
+# in the protected box, the one that allows secrets, where no code of
+# the agent's runs. Installed with the rest of this block by
+# `sudo claw install mail`.
+#
+# The server is the pinned imap-mcp-server, installed into the protected
+# box by this block's step, install.sh, from the lockfile in
+# src/. It also ships tools that send and delete mail: the allowlist below
+# leaves them out, so for the agent they do not exist. No SMTP account is
+# configured either.
+#
+# The server keeps its own configuration in its home, the box's
+# state, as its own docs describe: the mailbox's server in
+# /home/claw/.claw/state/protected/.imap-mcp/accounts.json
+# (blocks/mail/docs/setup.md), protected
+# configuration that only the owner changes, in chat. The user name and
+# password are not in that file: they are the two secrets below, which
+# Claw hands the server as it starts it, as the IMAP_MCP_ACCOUNT_MAIL_*
+# variables of its account named mail. Attachments it saves go into its
+# home too, unless a call names a savePath.
+name: mail
+description: Read mail over IMAP and save draft replies to the Drafts folder; never sends. To work on an attachment, save it with imap_download_attachment's savePath under /home/claw/.claw/share/protected/
+box: protected
+secrets: [imap_user, imap_password]
+transport:
+  kind: stdio
+  command: /opt/imap-mcp/node_modules/.bin/imap-mcp-server
+  env:
+    IMAP_MCP_ENABLED_TOOLS: imap_list_accounts,imap_connect,imap_disconnect,imap_test_account,imap_search_emails,imap_get_email,imap_get_latest_emails,imap_download_attachment,imap_find_thread_messages,imap_find_email_by_message_id,imap_list_folders,imap_folder_status,imap_get_unread_count,imap_save_draft
+    IMAP_MCP_ACCOUNT_MAIL_IMAP_USERNAME: ${secret:imap_user}
+    IMAP_MCP_ACCOUNT_MAIL_IMAP_PASSWORD: ${secret:imap_password}
+effects:
+  default: read
+  imap_save_draft: local
+  imap_download_attachment: local
+timeout: 2m

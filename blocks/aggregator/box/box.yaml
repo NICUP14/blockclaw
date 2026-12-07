@@ -1,0 +1,14 @@
+# The aggregator box: feeds, sites and searches gathered by Miniflux
+# and scored against the owner's topics by the aggregator's own server.
+# It is online all the time, since it reads the web every half hour, and a
+# container: it renders no pages, only reads them as text.
+# Its contract: what the box is for, its tool's description, and
+# the skills that go with its tools.
+description: Follow news, feeds, sites and channels, scored against the owner's topics
+skills: [aggregate, aggregator-guide]
+type: container
+image: images:debian/13
+internet: true
+cpu: 2
+memory: 3GiB
+disk: 12GiB

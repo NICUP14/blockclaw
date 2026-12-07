@@ -1,0 +1,33 @@
+name: browser
+description: Read and use web pages in a real desktop browser with a persistent, logged-in profile
+transport: {kind: http, url: "http://web:8931/mcp"}
+# Never offered: it runs arbitrary code in the browser's server, with the
+# whole logged-in profile at hand, so one call could do what the guard
+# judges step by step. The other tools do the same work one judged step at
+# a time.
+exclude: [browser_run_code_unsafe]
+# Looking at pages is reading. Everything that can change something on a
+# site goes to the classifier, which lets ordinary navigation through and
+# holds back anything that submits, sends or buys.
+effects:
+  default: external
+  browser_navigate: read
+  browser_navigate_back: read
+  browser_snapshot: read
+  browser_take_screenshot: read
+  browser_tabs: read
+  browser_wait_for: read
+  browser_find: read
+  browser_hover: read
+  browser_resize: read
+  browser_mouse_wheel: read
+  browser_console_messages: read
+  browser_network_requests: read
+  browser_network_request: read
+  browser_get_config: read
+  browser_pdf_save: local
+timeout: 2m
+# A snapshot of the page needs the browser itself to answer, which a plain
+# ping would not notice if the application froze. It comes back as text and
+# writes nothing (a screenshot would save a file at every probe).
+probe: {tool: browser_snapshot}

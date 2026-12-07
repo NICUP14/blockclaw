@@ -1,0 +1,24 @@
+# Command-line programs installed in a box, offered as tools: one tool
+# per program, called with its arguments. No MCP server is needed. Only in
+# a box, never in one that holds secrets.
+#
+# This is also how a program or library without a server is installed for
+# good: abilities.install with kind mcp, this manifest as the source, a box,
+# and steps that install the programs. A library gets a small launcher in
+# the steps (a link to its venv's python, say) as its command. The steps
+# become the box's recipe step, so a rebuild installs it again, and
+# shell in that box has it too.
+
+name: example-tools
+description: Command-line tools for example files, run in the example box
+
+transport:
+  kind: cli
+  # Plain program names on the instance's PATH: no path, no shell syntax.
+  # A dash becomes an underscore in the tool's name (example-convert is
+  # example-tools.example_convert).
+  commands: [example-convert, example-info]
+
+effects:
+  default: local
+  example-info: read

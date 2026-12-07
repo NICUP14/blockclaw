@@ -1,0 +1,41 @@
+# A box: what kind of machine its tools run in. It is the
+# folder's box.yaml, beside recipe.sh and its manifests, in
+# /etc/claw/boxes/<box>/. The folder's name is the box's.
+# After a change Claw recreates the instance and builds it again by
+# itself, within seconds, keeping its state.
+
+# The box's contract. description is one line on what its tools are
+# for: the model is given the box as one tool with this description.
+# skills names the skills about its tools, by the name in their SKILL.md;
+# its catalog lists them, and they are no longer among the general skills.
+# Changing either rebuilds nothing.
+description: Draw, edit and export example drawings
+skills: [example-skill]
+
+# container (shares the host's kernel, starts fast) or vm (its own kernel,
+# for what is most exposed to hostile content).
+type: container
+# The base image the recipe starts from.
+image: images:debian/13
+# Outside network access. Off unless the box's tools need it; the
+# link to the kernel always stays.
+internet: false
+# How the instance mounts the workspace: read-only (the default) or
+# read-write. Every instance writes its own state and share folder either
+# way; read-write lets it change the rest of the workspace too, and is
+# honoured only in /etc/claw/boxes.
+# workspace: read-only
+# Ports of the instance offered on the host's 127.0.0.1 at the same number,
+# such as a remote view (a virtual machine's program must listen on its
+# network address, not only on its own 127.0.0.1). Honoured only in
+# /etc/claw/boxes.
+# expose: [6080]
+# Lets the servers of root's protected abilities run here and receive their
+# secrets at their start. Then no code of the agent's runs here: no shell,
+# nothing installed at runtime. Honoured only in /etc/claw/boxes;
+# Claw's own protected box has it.
+# secrets: allowed
+# Optional limits. Left out: Incus's defaults.
+cpu: 2
+memory: 2GiB
+disk: 10GiB

@@ -1,0 +1,16 @@
+name: doc
+description: Inspect, edit, fill, merge and convert documents with pdfcraft-cli, pandoc, poppler, qpdf, OCR, and ONLYOFFICE Document Builder for Word, Excel and PowerPoint files
+# Not an MCP server: each program below becomes one tool that takes a list
+# of command-line arguments and runs inside the doc box.
+transport:
+  kind: cli
+  commands: [pdfcraft-cli, pandoc, pdftotext, pdftoppm, pdfinfo, qpdf, ocrmypdf, docbuilder]
+# Each program writes its output files in the box's state, so it is
+# local; pdftotext too, which writes a text file unless told to print,
+# and docbuilder, whose script saves the files it makes.
+# pdfinfo only prints what it reads, so it is read.
+effects:
+  default: local
+  pdftotext: local
+  pdfinfo: read
+timeout: 5m

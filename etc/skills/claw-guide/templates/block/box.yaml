@@ -1,0 +1,9 @@
+# Its part of the contract of the Claw box its ability runs in
+# (box: in ability.yaml): a drop-in of that box's
+# box.yaml, installed as
+# /etc/claw/boxes/<box>/box.d/<name>.yaml. Only these two
+# keys. Its description follows the box's own, after the block's
+# name; its skills join the box's. A block with a box of its
+# own puts both in box/box.yaml instead.
+description: what its tools do there, in one line
+skills: [example-guide]

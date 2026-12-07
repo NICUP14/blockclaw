@@ -1,0 +1,37 @@
+# /etc/claw/litellm.yaml: the model gateway's configuration.
+#
+# Claw speaks one API, the Anthropic Messages format, to this gateway on
+# 127.0.0.1:4000; the gateway reaches the providers. To use another model
+# or provider, add it here and name it in the roles of config.yaml. Keys are
+# never written here: `os.environ/NAME` takes the secret `name` (lower
+# case) set with `sudo claw secret set name --target gateway`, and nothing
+# else.
+#
+# The gateway is handed only the secrets named here. After naming a new
+# one, set it with `sudo claw secret set name --target gateway`: that
+# also hands it to the gateway and restarts it. After any other change:
+# sudo systemctl restart claw-litellm
+
+model_list:
+  - model_name: claude-haiku-5-5
+    litellm_params:
+      model: anthropic/claude-haiku-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+  - model_name: claude-sonnet-5-5
+    litellm_params:
+      model: anthropic/claude-sonnet-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+  - model_name: claude-opus-5-5
+    litellm_params:
+      model: anthropic/claude-opus-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+general_settings:
+  # The key Claw uses to reach the gateway, so that nothing else on the
+  # machine can spend through it.
+  master_key: os.environ/LITELLM_KEY
+
+litellm_settings:
+  # Claw keeps its own budget and audit log; the gateway sends nothing
+  # anywhere but to the providers.
+  telemetry: false

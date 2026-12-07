@@ -1,0 +1,87 @@
+# /etc/apparmor.d/claw
+#
+# AppArmor profile of the claw kernel. It is not attached to a path: the
+# service unit asks for it by name (AppArmorProfile=claw), so running the
+# same binary as an administrator (bootstrap, doctor, secret set) is not
+# confined by it.
+#
+# It starts in complain mode, which logs what it would deny without denying
+# it. After a week of normal use, review the log with `sudo aa-logprof`,
+# then remove "complain" from the flags below (keep attach_disconnected) and reload:
+#   sudo apparmor_parser --replace /etc/apparmor.d/claw
+
+abi <abi/4.0>,
+include <tunables/global>
+
+# attach_disconnected: systemd opens the service's standard input
+# (/dev/null) before it moves the service into its private /dev. Without
+# the flag AppArmor finds no name for that file and every check on it
+# fails, even in complain mode; Node aborts at start on it.
+profile claw flags=(attach_disconnected, complain) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/ssl_certs>
+
+  # --- read-only: the binary, configuration, and the service's secrets ---
+  # From a checkout bootstrap installs it in /usr/local/bin; the package
+  # puts it in /usr/bin.
+  /usr/{local/,}bin/claw mr,
+  /etc/claw/ r,
+  /etc/claw/** r,
+  /run/credentials/claw.service/ r,
+  /run/credentials/claw.service/** r,
+
+  # --- read-write: the kernel's state ---
+  owner /var/lib/claw/ rw,
+  owner /var/lib/claw/** rwk,
+  owner /run/claw/ rw,
+  owner /run/claw/** rw,
+
+  # --- the workspace and temporary files: the same in every claw profile ---
+  /home/claw/ rw,
+  /home/claw/** rwk,
+  /tmp/ r,
+  /tmp/** rwk,
+  /var/tmp/ r,
+  /var/tmp/** rwk,
+
+  # --- Incus, through the restricted user socket only ---
+  # The client reads its own binary and the system's name as it starts.
+  /usr/bin/incus mrix,
+  # The health check (claw doctor, also system.health inside the
+  # service) looks the user up with id, reads which security modules and
+  # profiles are loaded, and reads Claw's own units.
+  /usr/bin/id mrix,
+  /sys/kernel/security/lsm r,
+  /sys/kernel/security/apparmor/profiles r,
+  /{etc,usr/lib}/systemd/system/claw*.service r,
+  /etc/systemd/system/claw*.service.d/ r,
+  /etc/systemd/system/claw*.service.d/*.conf r,
+  /etc/os-release r,
+  /usr/lib/os-release r,
+  /var/lib/incus/unix.socket.user rw,
+
+  signal (send, receive) peer=claw,
+
+  # --- network: the model provider and the chat channels ---
+  network inet stream,
+  network inet6 stream,
+  network inet dgram,
+  network inet6 dgram,
+  network netlink raw,
+  unix (create, connect, send, receive, bind, listen, accept),
+
+  # --- what the Go runtime and systemd integration read ---
+  /run/systemd/notify w,
+  @{PROC}/sys/net/core/somaxconn r,
+  @{PROC}/sys/kernel/hostname r,
+  @{PROC}/@{pid}/cgroup r,
+  @{PROC}/@{pid}/mountinfo r,
+  @{PROC}/@{pid}/maps r,
+  /sys/kernel/mm/transparent_hugepage/hpage_pmd_size r,
+  /sys/fs/cgroup/** r,
+  /dev/null rw,
+  /dev/urandom r,
+
+  # Everything else is denied and logged.
+}

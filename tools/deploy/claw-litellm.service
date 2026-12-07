@@ -1,0 +1,50 @@
+# /etc/systemd/system/claw-litellm.service
+#
+# The model gateway: LiteLLM, pinned, on 127.0.0.1:4000. Claw sends every
+# model request here, in the Anthropic Messages format, with the gateway's
+# own key; the gateway holds the provider keys and reaches the providers.
+# It runs as a user of its own that exists only while it runs.
+[Unit]
+Description=Claw model gateway (LiteLLM)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+ExecStart=/usr/local/lib/claw/litellm/run
+Restart=always
+RestartSec=2
+
+# Secrets, decrypted on this machine for this service only: the drop-in
+# claw-litellm.service.d/credentials.conf, which Claw writes from
+# /etc/claw/litellm.yaml, loads each secret that file names and no
+# other. The start script passes them on.
+
+# No telemetry, no admin web interface, and the price list that ships
+# with the package rather than one fetched at start.
+Environment=LITELLM_TELEMETRY=False LITELLM_LOCAL_MODEL_COST_MAP=True LITELLM_LOG=ERROR DISABLE_ADMIN_UI=True
+CacheDirectory=claw-litellm
+Environment=HOME=%C/claw-litellm
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+AppArmorProfile=claw-litellm
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

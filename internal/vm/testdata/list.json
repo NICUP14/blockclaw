@@ -1,0 +1,791 @@
+[
+  {
+    "architecture": "x86_64",
+    "config": {
+      "image.architecture": "amd64",
+      "image.description": "Debian trixie amd64 (20261118_05:24)",
+      "image.os": "Debian",
+      "image.release": "trixie",
+      "image.serial": "20261118_05:24",
+      "image.type": "disk-kvm.img",
+      "image.variant": "default",
+      "limits.cpu": "2",
+      "limits.memory": "2GiB",
+      "volatile.base_image": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "volatile.cloud-init.instance-id": "00000000-0000-4000-8000-000000000002",
+      "volatile.eth0.host_name": "tap00000001",
+      "volatile.eth0.hwaddr": "10:66:6a:00:00:01",
+      "volatile.last_state.agent.once": "true",
+      "volatile.last_state.power": "RUNNING",
+      "volatile.uuid": "00000000-0000-4000-8000-000000000001",
+      "volatile.uuid.generation": "00000000-0000-4000-8000-000000000001",
+      "volatile.vm.needs_reset": "true",
+      "volatile.vm.rtc_adjustment": "0",
+      "volatile.vm.rtc_offset": "-1",
+      "volatile.vsock_id": "1234567890",
+      "volatile.workspace.io.bus": "virtiofs"
+    },
+    "devices": {
+      "eth0": {
+        "name": "eth0",
+        "network": "incusbr-961",
+        "type": "nic"
+      },
+      "root": {
+        "path": "/",
+        "pool": "default",
+        "size": "12GiB",
+        "type": "disk"
+      },
+      "workspace": {
+        "path": "/home/claw",
+        "source": "/home/claw",
+        "type": "disk"
+      }
+    },
+    "ephemeral": false,
+    "profiles": [
+      "default"
+    ],
+    "stateful": false,
+    "description": "",
+    "created_at": "2026-11-29T21:59:20.024111996Z",
+    "expanded_config": {
+      "image.architecture": "amd64",
+      "image.description": "Debian trixie amd64 (20261118_05:24)",
+      "image.os": "Debian",
+      "image.release": "trixie",
+      "image.serial": "20261118_05:24",
+      "image.type": "disk-kvm.img",
+      "image.variant": "default",
+      "limits.cpu": "2",
+      "limits.memory": "2GiB",
+      "raw.idmap": "uid 961 1000\ngid 961 1000",
+      "volatile.base_image": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "volatile.cloud-init.instance-id": "00000000-0000-4000-8000-000000000002",
+      "volatile.eth0.host_name": "tap00000001",
+      "volatile.eth0.hwaddr": "10:66:6a:00:00:01",
+      "volatile.last_state.agent.once": "true",
+      "volatile.last_state.power": "RUNNING",
+      "volatile.uuid": "00000000-0000-4000-8000-000000000001",
+      "volatile.uuid.generation": "00000000-0000-4000-8000-000000000001",
+      "volatile.vm.needs_reset": "true",
+      "volatile.vm.rtc_adjustment": "0",
+      "volatile.vm.rtc_offset": "-1",
+      "volatile.vsock_id": "1234567890",
+      "volatile.workspace.io.bus": "virtiofs"
+    },
+    "expanded_devices": {
+      "eth0": {
+        "name": "eth0",
+        "network": "incusbr-961",
+        "type": "nic"
+      },
+      "root": {
+        "path": "/",
+        "pool": "default",
+        "size": "12GiB",
+        "type": "disk"
+      },
+      "workspace": {
+        "path": "/home/claw",
+        "source": "/home/claw",
+        "type": "disk"
+      }
+    },
+    "name": "claw-cad",
+    "status": "Running",
+    "status_code": 103,
+    "last_used_at": "2026-11-29T21:59:21.051786119Z",
+    "location": "none",
+    "type": "virtual-machine",
+    "project": "user-961",
+    "backups": null,
+    "state": {
+      "status": "Running",
+      "status_code": 103,
+      "disk": {
+        "root": {
+          "usage": 2289664,
+          "total": 12884901888,
+          "counters": {
+            "bytes_read": 132769280,
+            "bytes_written": 12308992,
+            "reads_completed": 4228,
+            "writes_completed": 414
+          }
+        }
+      },
+      "memory": {
+        "usage": 231075840,
+        "usage_peak": 0,
+        "total": 1929437184,
+        "swap_usage": 0,
+        "swap_usage_peak": 0
+      },
+      "network": {
+        "eth0": {
+          "addresses": [
+            {
+              "family": "inet6",
+              "address": "fd42:0:0:1:1266:6aff:fe00:2",
+              "netmask": "64",
+              "scope": "global"
+            }
+          ],
+          "hwaddr": "10:66:6a:00:00:01",
+          "host_name": "tap00000001",
+          "mtu": 1500,
+          "state": "up",
+          "type": "broadcast"
+        }
+      },
+      "pid": 26459,
+      "processes": -1,
+      "cpu": {
+        "usage": 7610110000,
+        "allocated_time": 0
+      },
+      "started_at": "2026-11-29T21:59:20.8Z",
+      "os_info": null,
+      "tpm": null
+    },
+    "snapshots": null,
+    "remote": "local"
+  },
+  {
+    "architecture": "x86_64",
+    "config": {
+      "image.architecture": "amd64",
+      "image.description": "Debian trixie amd64 (20261118_05:24)",
+      "image.os": "Debian",
+      "image.release": "trixie",
+      "image.serial": "20261118_05:24",
+      "image.type": "squashfs",
+      "image.variant": "default",
+      "limits.cpu": "2",
+      "limits.memory": "1GiB",
+      "volatile.base_image": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "volatile.cloud-init.instance-id": "00000000-0000-4000-8000-000000000004",
+      "volatile.eth0.host_name": "veth00000002",
+      "volatile.eth0.hwaddr": "10:66:6a:00:00:02",
+      "volatile.last_state.power": "RUNNING",
+      "volatile.uuid": "00000000-0000-4000-8000-000000000003",
+      "volatile.uuid.generation": "00000000-0000-4000-8000-000000000003"
+    },
+    "devices": {
+      "eth0": {
+        "name": "eth0",
+        "network": "incusbr-961",
+        "type": "nic"
+      },
+      "root": {
+        "path": "/",
+        "pool": "default",
+        "size": "5GiB",
+        "type": "disk"
+      },
+      "workspace": {
+        "path": "/home/claw",
+        "source": "/home/claw",
+        "type": "disk"
+      }
+    },
+    "ephemeral": false,
+    "profiles": [
+      "default"
+    ],
+    "stateful": false,
+    "description": "",
+    "created_at": "2026-11-29T21:50:45.367658214Z",
+    "expanded_config": {
+      "image.architecture": "amd64",
+      "image.description": "Debian trixie amd64 (20261118_05:24)",
+      "image.os": "Debian",
+      "image.release": "trixie",
+      "image.serial": "20261118_05:24",
+      "image.type": "squashfs",
+      "image.variant": "default",
+      "limits.cpu": "2",
+      "limits.memory": "1GiB",
+      "raw.idmap": "uid 961 1000\ngid 961 1000",
+      "volatile.base_image": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "volatile.cloud-init.instance-id": "00000000-0000-4000-8000-000000000004",
+      "volatile.eth0.host_name": "veth00000002",
+      "volatile.eth0.hwaddr": "10:66:6a:00:00:02",
+      "volatile.last_state.power": "RUNNING",
+      "volatile.uuid": "00000000-0000-4000-8000-000000000003",
+      "volatile.uuid.generation": "00000000-0000-4000-8000-000000000003"
+    },
+    "expanded_devices": {
+      "eth0": {
+        "name": "eth0",
+        "network": "incusbr-961",
+        "type": "nic"
+      },
+      "root": {
+        "path": "/",
+        "pool": "default",
+        "size": "5GiB",
+        "type": "disk"
+      },
+      "workspace": {
+        "path": "/home/claw",
+        "source": "/home/claw",
+        "type": "disk"
+      }
+    },
+    "name": "claw-default",
+    "status": "Running",
+    "status_code": 103,
+    "last_used_at": "2026-11-29T21:50:54.662045967Z",
+    "location": "none",
+    "type": "container",
+    "project": "user-961",
+    "backups": null,
+    "state": {
+      "status": "Running",
+      "status_code": 103,
+      "disk": {
+        "root": {
+          "usage": 9838592,
+          "total": 5368709120
+        }
+      },
+      "memory": {
+        "usage": 123695104,
+        "usage_peak": 0,
+        "total": 1073741824,
+        "swap_usage": 0,
+        "swap_usage_peak": 0
+      },
+      "network": {
+        "eth0": {
+          "addresses": [
+            {
+              "family": "inet",
+              "address": "10.0.0.102",
+              "netmask": "24",
+              "scope": "global"
+            },
+            {
+              "family": "inet6",
+              "address": "fd42:0:0:1:1266:6aff:fe00:3",
+              "netmask": "64",
+              "scope": "global"
+            },
+            {
+              "family": "inet6",
+              "address": "fe80::1266:6aff:fe00:3",
+              "netmask": "64",
+              "scope": "link"
+            }
+          ],
+          "hwaddr": "10:66:6a:00:00:02",
+          "host_name": "veth00000002",
+          "mtu": 1500,
+          "state": "up",
+          "type": "broadcast"
+        },
+        "lo": {
+          "addresses": [
+            {
+              "family": "inet",
+              "address": "127.0.0.1",
+              "netmask": "8",
+              "scope": "local"
+            },
+            {
+              "family": "inet6",
+              "address": "::1",
+              "netmask": "128",
+              "scope": "local"
+            }
+          ],
+          "hwaddr": "",
+          "host_name": "",
+          "mtu": 65536,
+          "state": "up",
+          "type": "loopback"
+        }
+      },
+      "pid": 23308,
+      "processes": 16,
+      "cpu": {
+        "usage": 1506435000,
+        "allocated_time": 2000000000
+      },
+      "started_at": "2026-11-29T21:50:54.609999999Z",
+      "os_info": null,
+      "tpm": null
+    },
+    "snapshots": null,
+    "remote": "local"
+  },
+  {
+    "architecture": "x86_64",
+    "config": {
+      "image.architecture": "amd64",
+      "image.description": "Debian trixie amd64 (20261118_05:24)",
+      "image.os": "Debian",
+      "image.release": "trixie",
+      "image.serial": "20261118_05:24",
+      "image.type": "squashfs",
+      "image.variant": "default",
+      "limits.cpu": "2",
+      "limits.memory": "1GiB",
+      "volatile.apply_template": "create",
+      "volatile.base_image": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "volatile.cloud-init.instance-id": "00000000-0000-4000-8000-000000000004",
+      "volatile.eth0.hwaddr": "10:66:6a:00:00:02",
+      "volatile.uuid": "00000000-0000-4000-8000-000000000003",
+      "volatile.uuid.generation": "00000000-0000-4000-8000-000000000003"
+    },
+    "devices": {
+      "eth0": {
+        "name": "eth0",
+        "network": "incusbr-961",
+        "type": "nic"
+      },
+      "root": {
+        "path": "/",
+        "pool": "default",
+        "size": "5GiB",
+        "type": "disk"
+      },
+      "workspace": {
+        "path": "/home/claw",
+        "source": "/home/claw",
+        "type": "disk"
+      }
+    },
+    "ephemeral": false,
+    "profiles": [
+      "default"
+    ],
+    "stateful": false,
+    "description": "",
+    "created_at": "2026-11-29T21:50:45.367658214Z",
+    "expanded_config": {
+      "image.architecture": "amd64",
+      "image.description": "Debian trixie amd64 (20261118_05:24)",
+      "image.os": "Debian",
+      "image.release": "trixie",
+      "image.serial": "20261118_05:24",
+      "image.type": "squashfs",
+      "image.variant": "default",
+      "limits.cpu": "2",
+      "limits.memory": "1GiB",
+      "raw.idmap": "uid 961 1000\ngid 961 1000",
+      "volatile.apply_template": "create",
+      "volatile.base_image": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "volatile.cloud-init.instance-id": "00000000-0000-4000-8000-000000000004",
+      "volatile.eth0.hwaddr": "10:66:6a:00:00:02",
+      "volatile.uuid": "00000000-0000-4000-8000-000000000003",
+      "volatile.uuid.generation": "00000000-0000-4000-8000-000000000003"
+    },
+    "expanded_devices": {
+      "eth0": {
+        "name": "eth0",
+        "network": "incusbr-961",
+        "type": "nic"
+      },
+      "root": {
+        "path": "/",
+        "pool": "default",
+        "size": "5GiB",
+        "type": "disk"
+      },
+      "workspace": {
+        "path": "/home/claw",
+        "source": "/home/claw",
+        "type": "disk"
+      }
+    },
+    "name": "claw-doc",
+    "status": "Stopped",
+    "status_code": 102,
+    "last_used_at": "1970-01-01T00:00:00Z",
+    "location": "none",
+    "type": "container",
+    "project": "user-961",
+    "backups": null,
+    "state": {
+      "status": "Stopped",
+      "status_code": 102,
+      "disk": {
+        "root": {
+          "usage": 16384,
+          "total": 5368709120
+        }
+      },
+      "memory": {
+        "usage": 0,
+        "usage_peak": 0,
+        "total": 0,
+        "swap_usage": 0,
+        "swap_usage_peak": 0
+      },
+      "network": null,
+      "pid": 0,
+      "processes": 0,
+      "cpu": {
+        "usage": 0,
+        "allocated_time": 0
+      },
+      "started_at": "0001-01-01T00:00:00Z",
+      "os_info": null,
+      "tpm": null
+    },
+    "snapshots": null,
+    "remote": "local"
+  },
+  {
+    "architecture": "x86_64",
+    "config": {
+      "image.architecture": "amd64",
+      "image.description": "Debian trixie amd64 (20261118_05:24)",
+      "image.os": "Debian",
+      "image.release": "trixie",
+      "image.serial": "20261118_05:24",
+      "image.type": "disk-kvm.img",
+      "image.variant": "default",
+      "limits.cpu": "2",
+      "limits.memory": "2GiB",
+      "volatile.base_image": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "volatile.cloud-init.instance-id": "00000000-0000-4000-8000-000000000002",
+      "volatile.eth0.host_name": "tap00000001",
+      "volatile.eth0.hwaddr": "10:66:6a:00:00:01",
+      "volatile.last_state.agent": "STARTED",
+      "volatile.last_state.agent.once": "true",
+      "volatile.last_state.power": "RUNNING",
+      "volatile.uuid": "00000000-0000-4000-8000-000000000001",
+      "volatile.uuid.generation": "00000000-0000-4000-8000-000000000001",
+      "volatile.vm.needs_reset": "true",
+      "volatile.vm.rtc_adjustment": "0",
+      "volatile.vm.rtc_offset": "-1",
+      "volatile.vsock_id": "1234567890",
+      "volatile.workspace.io.bus": "virtiofs"
+    },
+    "devices": {
+      "eth0": {
+        "name": "eth0",
+        "network": "incusbr-961",
+        "type": "nic"
+      },
+      "root": {
+        "path": "/",
+        "pool": "default",
+        "size": "12GiB",
+        "type": "disk"
+      },
+      "workspace": {
+        "path": "/home/claw",
+        "source": "/home/claw",
+        "type": "disk"
+      }
+    },
+    "ephemeral": false,
+    "profiles": [
+      "default"
+    ],
+    "stateful": false,
+    "description": "",
+    "created_at": "2026-11-29T21:59:20.024111996Z",
+    "expanded_config": {
+      "image.architecture": "amd64",
+      "image.description": "Debian trixie amd64 (20261118_05:24)",
+      "image.os": "Debian",
+      "image.release": "trixie",
+      "image.serial": "20261118_05:24",
+      "image.type": "disk-kvm.img",
+      "image.variant": "default",
+      "limits.cpu": "2",
+      "limits.memory": "2GiB",
+      "raw.idmap": "uid 961 1000\ngid 961 1000",
+      "volatile.base_image": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "volatile.cloud-init.instance-id": "00000000-0000-4000-8000-000000000002",
+      "volatile.eth0.host_name": "tap00000001",
+      "volatile.eth0.hwaddr": "10:66:6a:00:00:01",
+      "volatile.last_state.agent": "STARTED",
+      "volatile.last_state.agent.once": "true",
+      "volatile.last_state.power": "RUNNING",
+      "volatile.uuid": "00000000-0000-4000-8000-000000000001",
+      "volatile.uuid.generation": "00000000-0000-4000-8000-000000000001",
+      "volatile.vm.needs_reset": "true",
+      "volatile.vm.rtc_adjustment": "0",
+      "volatile.vm.rtc_offset": "-1",
+      "volatile.vsock_id": "1234567890",
+      "volatile.workspace.io.bus": "virtiofs"
+    },
+    "expanded_devices": {
+      "eth0": {
+        "name": "eth0",
+        "network": "incusbr-961",
+        "type": "nic"
+      },
+      "root": {
+        "path": "/",
+        "pool": "default",
+        "size": "12GiB",
+        "type": "disk"
+      },
+      "workspace": {
+        "path": "/home/claw",
+        "source": "/home/claw",
+        "type": "disk"
+      }
+    },
+    "name": "claw-web",
+    "status": "Running",
+    "status_code": 103,
+    "last_used_at": "2026-11-29T21:59:21.051786119Z",
+    "location": "none",
+    "type": "virtual-machine",
+    "project": "user-961",
+    "backups": null,
+    "state": {
+      "status": "Running",
+      "status_code": 103,
+      "disk": {
+        "root": {
+          "usage": 2289664,
+          "total": 12884901888,
+          "counters": {
+            "bytes_read": 132769280,
+            "bytes_written": 12308992,
+            "reads_completed": 4228,
+            "writes_completed": 414
+          }
+        }
+      },
+      "memory": {
+        "usage": 231075840,
+        "usage_peak": 0,
+        "total": 1929437184,
+        "swap_usage": 0,
+        "swap_usage_peak": 0
+      },
+      "network": {
+        "enp5s0": {
+          "addresses": [
+            {
+              "family": "inet",
+              "address": "10.0.0.19",
+              "netmask": "24",
+              "scope": "global"
+            },
+            {
+              "family": "inet6",
+              "address": "fe80::1266:6aff:fe00:1",
+              "netmask": "64",
+              "scope": "link"
+            }
+          ],
+          "hwaddr": "10:66:6a:00:00:01",
+          "host_name": "tap00000001",
+          "mtu": 1500,
+          "state": "up",
+          "type": "broadcast"
+        },
+        "lo": {
+          "addresses": [
+            {
+              "family": "inet",
+              "address": "127.0.0.1",
+              "netmask": "8",
+              "scope": "local"
+            },
+            {
+              "family": "inet6",
+              "address": "::1",
+              "netmask": "128",
+              "scope": "local"
+            }
+          ],
+          "hwaddr": "",
+          "host_name": "",
+          "mtu": 65536,
+          "state": "up",
+          "type": "loopback"
+        }
+      },
+      "pid": 26459,
+      "processes": 137,
+      "cpu": {
+        "usage": 7610110000,
+        "allocated_time": 0
+      },
+      "started_at": "2026-11-29T21:59:20.8Z",
+      "os_info": {
+        "os": "Debian GNU/Linux",
+        "os_version": "13",
+        "kernel_version": "6.12.117+deb13-amd64",
+        "hostname": "claw-web",
+        "fqdn": "localhost"
+      },
+      "tpm": null
+    },
+    "snapshots": null,
+    "remote": "local"
+  },
+  {
+    "architecture": "x86_64",
+    "config": {
+      "image.architecture": "amd64",
+      "image.description": "Debian trixie amd64 (20261118_05:24)",
+      "image.os": "Debian",
+      "image.release": "trixie",
+      "image.serial": "20261118_05:24",
+      "image.type": "squashfs",
+      "image.variant": "default",
+      "limits.cpu": "2",
+      "limits.memory": "1GiB",
+      "volatile.base_image": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "volatile.cloud-init.instance-id": "00000000-0000-4000-8000-000000000004",
+      "volatile.eth0.host_name": "veth00000002",
+      "volatile.eth0.hwaddr": "10:66:6a:00:00:02",
+      "volatile.last_state.power": "RUNNING",
+      "volatile.uuid": "00000000-0000-4000-8000-000000000003",
+      "volatile.uuid.generation": "00000000-0000-4000-8000-000000000003"
+    },
+    "devices": {
+      "eth0": {
+        "name": "eth0",
+        "network": "incusbr-961",
+        "type": "nic"
+      },
+      "root": {
+        "path": "/",
+        "pool": "default",
+        "size": "5GiB",
+        "type": "disk"
+      }
+    },
+    "ephemeral": false,
+    "profiles": [
+      "default"
+    ],
+    "stateful": false,
+    "description": "",
+    "created_at": "2026-11-29T21:50:45.367658214Z",
+    "expanded_config": {
+      "image.architecture": "amd64",
+      "image.description": "Debian trixie amd64 (20261118_05:24)",
+      "image.os": "Debian",
+      "image.release": "trixie",
+      "image.serial": "20261118_05:24",
+      "image.type": "squashfs",
+      "image.variant": "default",
+      "limits.cpu": "2",
+      "limits.memory": "1GiB",
+      "raw.idmap": "uid 961 1000\ngid 961 1000",
+      "volatile.base_image": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "volatile.cloud-init.instance-id": "00000000-0000-4000-8000-000000000004",
+      "volatile.eth0.host_name": "veth00000002",
+      "volatile.eth0.hwaddr": "10:66:6a:00:00:02",
+      "volatile.last_state.power": "RUNNING",
+      "volatile.uuid": "00000000-0000-4000-8000-000000000003",
+      "volatile.uuid.generation": "00000000-0000-4000-8000-000000000003"
+    },
+    "expanded_devices": {
+      "eth0": {
+        "name": "eth0",
+        "network": "incusbr-961",
+        "type": "nic"
+      },
+      "root": {
+        "path": "/",
+        "pool": "default",
+        "size": "5GiB",
+        "type": "disk"
+      }
+    },
+    "name": "scratch-box",
+    "status": "Running",
+    "status_code": 103,
+    "last_used_at": "2026-11-29T21:50:54.662045967Z",
+    "location": "none",
+    "type": "container",
+    "project": "user-961",
+    "backups": null,
+    "state": {
+      "status": "Running",
+      "status_code": 103,
+      "disk": {
+        "root": {
+          "usage": 9838592,
+          "total": 5368709120
+        }
+      },
+      "memory": {
+        "usage": 123695104,
+        "usage_peak": 0,
+        "total": 1073741824,
+        "swap_usage": 0,
+        "swap_usage_peak": 0
+      },
+      "network": {
+        "eth0": {
+          "addresses": [
+            {
+              "family": "inet",
+              "address": "10.0.0.77",
+              "netmask": "24",
+              "scope": "global"
+            },
+            {
+              "family": "inet6",
+              "address": "fd42:0:0:1:1266:6aff:fe00:3",
+              "netmask": "64",
+              "scope": "global"
+            },
+            {
+              "family": "inet6",
+              "address": "fe80::1266:6aff:fe00:3",
+              "netmask": "64",
+              "scope": "link"
+            }
+          ],
+          "hwaddr": "10:66:6a:00:00:02",
+          "host_name": "veth00000002",
+          "mtu": 1500,
+          "state": "up",
+          "type": "broadcast"
+        },
+        "lo": {
+          "addresses": [
+            {
+              "family": "inet",
+              "address": "127.0.0.1",
+              "netmask": "8",
+              "scope": "local"
+            },
+            {
+              "family": "inet6",
+              "address": "::1",
+              "netmask": "128",
+              "scope": "local"
+            }
+          ],
+          "hwaddr": "",
+          "host_name": "",
+          "mtu": 65536,
+          "state": "up",
+          "type": "loopback"
+        }
+      },
+      "pid": 23308,
+      "processes": 16,
+      "cpu": {
+        "usage": 1506435000,
+        "allocated_time": 2000000000
+      },
+      "started_at": "2026-11-29T21:50:54.609999999Z",
+      "os_info": null,
+      "tpm": null
+    },
+    "snapshots": null,
+    "remote": "local"
+  }
+]

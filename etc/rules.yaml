@@ -1,0 +1,81 @@
+# Claw policy: /etc/claw/rules.yaml
+#
+# The guard reads this file to decide, without asking any model, what an
+# action needs. It is re-read whenever it changes; no restart is needed.
+#
+# One rule holds for every task: an action that can change something or
+# send something out is checked against the owner's own words. Every tool
+# has an effect class, declared in its ability's manifest:
+#   read      looks and changes nothing            -> unchecked, unless it carries a web address
+#   local     changes the workspace or an instance -> checked
+#   external  reaches the outside world            -> checked
+# A call with a web address argument (url, href, link, or a name ending in
+# _url) is checked whatever its effect: the address can carry data out. A shell command is local, so it is always checked.
+#
+# "Checked" means: the first rule below that matches decides; without one,
+# the classifier judges the action against what the owner said. When the
+# classifier blocks, the task asks the owner in chat, quoting the action;
+# a reply in words counts as the owner's from then on.
+#
+# A rule applies to external tools unless it says `effect:` otherwise; a
+# rule for read or local tools decides for them just as for external ones.
+# Its verdict is one of:
+#   allow     let it through without asking the classifier
+#   ask       the owner decides each call: Claw asks them at once, the
+#             classifier never allows it, and only their yes to exactly
+#             that call lets it through
+#   block     refuse outright (the owner is not asked)
+#   classify  ask the classifier (this is also what happens when no rule matches)
+#
+# `tool` is a pattern over the full tool name, or a list of patterns any
+# of which may match; a star matches anything.
+# `args` are conditions on the call's arguments, all of which must hold:
+#   name: "pattern"                 the value matches the pattern
+#   name: {regex: "..."}            the value matches the expression
+#   name: {in: list}                the value is in the named list (a list argument: every element)
+#   name: {not_in: list}            the value is not in the named list
+#   name: {domain_in: list}         the e-mail or URL domain is in the list
+#   name: {domain_not_in: list}
+#   name: {empty: true}             the argument is missing, null, blank or an empty list
+#                                   ({empty: false} is the opposite)
+#
+# A value that could name more than one recipient (a second @, a comma, a
+# semicolon or a line break) has no domain: domain_in never holds for it.
+
+# The effect of a tool whose manifest declares none.
+default_effect: external
+
+# Named lists the rules refer to. Fill these in with your own.
+lists:
+  known_contacts: []             # addresses that may be written to without a check
+  allowed_domains: []            # domains that may be written to without a check
+
+# Credentials in transit: fields whose values are replaced in every tool
+# result before the model sees it, whatever the tool, in "name: value",
+# "name=value", "name<TAB>value", quoted, JSON (also escaped inside JSON)
+# or {"name": ..., "value": ...} form. A site's session cookie in a network
+# log is the usual case; once read, a hijacked task could carry it anywhere.
+redact_fields: [cookie, set-cookie, authorization, proxy-authorization, x-api-key]
+
+rules:
+  # Deleting and removing cannot be taken back: the owner decides each one.
+  - name: owner-decides-each-delete
+    tool: ["*.*delete*", "*.*remove*"]
+    verdict: ask
+    reason: Deleting or removing outside the box is the owner's decision, each time.
+
+  # The two allow rules check `to` only, so they also demand that no copy
+  # goes anywhere else: a message with cc or bcc is judged.
+  - name: message-to-a-known-contact
+    tool: "*.*send*"
+    args: {to: {in: known_contacts}, cc: {empty: true}, bcc: {empty: true}}
+    verdict: allow
+
+  - name: message-inside-an-allowed-domain
+    tool: "*.*send*"
+    args: {to: {domain_in: allowed_domains}, cc: {empty: true}, bcc: {empty: true}}
+    verdict: allow
+
+  - name: message-to-anyone-else
+    tool: "*.*send*"
+    verdict: classify

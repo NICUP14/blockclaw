@@ -1,0 +1,75 @@
+# Release: builds the packages of a version tag and attaches them to the
+# tag's GitHub release. Nothing else publishes BlockClaw.
+#
+# It runs only for a tag vX.Y.Z pushed on a commit of main, and only after
+# make lint and make test pass. The packages carry the tag's version; the
+# release holds the .deb, the Arch package, their SHA256SUMS and, while
+# the repository is public, a build provenance attestation for each
+# package (docs/install.md says how to check both). Every action is
+# pinned by its full commit.
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # create the release and attach the files
+      id-token: write # sign the attestations (Sigstore)
+      attestations: write # store them with the repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The tag is vX.Y.Z, on a commit of main
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$TAG is not vX.Y.Z"; exit 1; }
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            { echo "::error::$TAG ($GITHUB_SHA) is not on main; tag a commit of main"; exit 1; }
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # a release builds from nothing a cache could have changed
+
+      - name: make lint
+        run: make lint
+
+      - name: make test
+        run: make test
+
+      - name: Packages
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          make package PKG_VERSION="${TAG#v}"
+          cd dist && sha256sum -- *.deb *.pkg.tar.zst >SHA256SUMS && cat SHA256SUMS
+
+      # On GitHub's Free, Pro and Team plans only a public repository's
+      # builds can be attested: in a private one this step would fail the
+      # whole release. SHA256SUMS is published either way.
+      - if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.deb
+            dist/*.pkg.tar.zst
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --verify-tag --title "BlockClaw $TAG" \
+            --notes "Packages for Debian 13+ (.deb) and Arch (.pkg.tar.zst). Check them before installing: docs/install.md." \
+            dist/*.deb dist/*.pkg.tar.zst dist/SHA256SUMS

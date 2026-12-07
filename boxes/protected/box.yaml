@@ -1,0 +1,23 @@
+# The protected box: where the servers of root's protected abilities run,
+# those that receive secrets at their start (a mailbox's password, an
+# account's token). Claw passes each server its secrets as it starts the
+# process, through Incus, and writes them nowhere.
+#
+# It is a virtual machine, with a kernel of its own, and online, since such
+# servers talk to the services they log in to. Claw honours
+# `secrets: allowed` only for a box in /etc/claw/boxes, which
+# is root's, and no code of the agent's runs here: shell refuses the
+# box, abilities.install does not install into it, and anything in its
+# runtime folder is ignored. A block adds its server with a step in
+# recipe.d/ beside this file.
+# Its contract: what the box is for, its tool's description, and
+# the skills that go with it. A block that runs a server here adds its
+# description and skills through box.d/<block>.yaml, which
+# blocks/install writes.
+description: Servers that sign in to the owner's accounts with the secrets Claw holds
+skills: []
+type: vm
+image: images:debian/13
+internet: true
+memory: 1GiB
+secrets: allowed

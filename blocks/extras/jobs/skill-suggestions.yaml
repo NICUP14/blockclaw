@@ -1,0 +1,27 @@
+name: skill-suggestions
+# At most once a week, when Claw is idle: the week it looks back on.
+schedule: idle 168h
+# Weighing a week of requests against the skills there are: the default
+# role, once a week. It names no tool: what it knows of the week's
+# requests comes from whatever Claw offers. A skill is written only
+# when the owner replies to ask for it; what is written is judged against
+# their reply.
+role: default
+chat: Skill suggestions
+prompt: >-
+  Find kinds of request that keep coming back and that no skill covers
+  yet, and suggest a skill for each. Learn what I asked for in the last
+  seven days from whatever Claw offers about my recent tasks and
+  chats, and look at the skills installed. A kind counts when it
+  came up at least three times in the week, the tasks went the same way,
+  and no installed skill covers it. Skip the kinds your notebook says you
+  already suggested. Write no skill and install nothing: I decide. For
+  each kind, say what the skill would cover, which of the week's requests
+  it would have helped and how. Offer for each a reply
+  that names the skill, such as "Write the skill filing-receipts", and
+  say in the report plainly what it would cover: the kind of request in a
+  sentence and what the requests had in common. When I reply to ask for
+  one, load the skill-writing skill, then write and install that skill
+  from what the report says. Nothing is written until I ask for it. If
+  there is no such kind, end with kind nothing.
+  Keep in your notebook the kinds you suggested.

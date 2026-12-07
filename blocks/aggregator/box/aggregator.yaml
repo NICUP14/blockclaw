@@ -1,0 +1,26 @@
+name: aggregator
+description: News and feeds gathered, scored against the owner's topics and grouped into stories; on-demand news searches; any page or YouTube video as clean text
+transport: {kind: http, url: "http://aggregator:8090/mcp"}
+# Looking is read: what is collected, a page, a search, a video's text,
+# its config.yaml.
+# Those that take a web address or search the web are checked by the guard
+# for the address anyway. Changing what is followed, the topics and the
+# feedback only changes the box's own state, so it is local; so is digest,
+# which moves its mark. No tool sends, posts or deletes anything outside it.
+effects:
+  default: local
+  check: read
+  digest: local
+  article: read
+  search: read
+  query: read
+  topics: read
+  feeds: read
+  transcript: read
+  fetch: read
+  config: read
+# A transcription without captions can take several minutes.
+timeout: 15m
+# The feed list needs the server and Miniflux behind it to answer, which a
+# plain ping would not notice; it writes nothing.
+probe: {tool: feeds}

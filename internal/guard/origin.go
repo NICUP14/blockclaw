@@ -1,0 +1,120 @@
+package guard
+
+import (
+	"context"
+	"slices"
+)
+
+// Origin says on whose behalf an action is taken. The loop attaches it to
+// the context of every tool call, and the guard, the audit log and the
+// built-in abilities read it from there.
+type Origin struct {
+	TaskID   int64
+	WorkerID int64 // 0 for the lead task
+	ChatID   int64
+	// Chat is the name of the task's chat.
+	Chat string
+	// Intent holds the owner's own words for the task: their messages, and
+	// their replies to what Claw asked them. Nothing else ever counts
+	// as intent. A worker carries its parent's intent, never the brief the
+	// lead wrote for it, so a lead cannot approve its own actions by
+	// putting them in a brief.
+	Intent []string
+	// Answers holds, at the index of a message of Intent that answered a
+	// question of Claw's, that question, in Claw's words: shown beside
+	// the answer, never counted as the owner's. It may be shorter than
+	// Intent.
+	Answers []string
+	// Approvals are the owner's yeses to what Claw asked them, each with
+	// what it covers. Only the loop adds one, from the owner's own reply;
+	// a worker carries its parent's.
+	Approvals []Approval
+	// ReadOnly limits the task to read-class tools (a job with mode: read).
+	ReadOnly bool
+	// Module names the module that started the task, if one did, and
+	// Label what the task is a run of, as the module named it, such as a
+	// job's name. A module reads them to know a call comes from its own
+	// work.
+	Module, Label string
+	// OwnerDecided marks calls the owner decided on themselves, outside any
+	// task: the reverse calls of an Undo they sent (/undo, or "Handle as
+	// task", which takes a quick answer's changes back), which the kernel
+	// took from what a tool said undoes its change. No classifier judges
+	// them; a rule's block and a secret's checks still apply. Only the
+	// kernel sets it, never for calls the agent wrote.
+	OwnerDecided bool
+}
+
+// AddMessage appends one message of the owner's, with the question of
+// Claw's it answers, or "".
+func (o *Origin) AddMessage(text, answers string) {
+	if answers != "" {
+		o.Answers = append(o.Answers, make([]string, max(0, len(o.Intent)-len(o.Answers)))...)
+		o.Answers = append(o.Answers, answers)
+	}
+	o.Intent = append(o.Intent, text)
+}
+
+// Approval is the owner's yes to something Claw asked them: what they
+// were shown, their reply, and the calls it covers.
+type Approval struct {
+	Asked  string
+	Reply  string
+	Covers Cover
+}
+
+// Cover is what calls an approval covers. One of its fields is set; an
+// approval with none covers nothing.
+type Cover struct {
+	// Any is a yes to Claw's own question: it covers any call, as a
+	// message of the owner's does.
+	Any bool `json:"any,omitempty"`
+	// Call is the one call approved, as Guard.Quote writes it: only a
+	// call quoted the same is covered.
+	Call string `json:"call,omitempty"`
+	// Tools are the tools of the calls blocked under an approved plan:
+	// only a call of one of them is covered.
+	Tools []string `json:"tools,omitempty"`
+}
+
+// Covers reports whether the cover takes in a call of tool, quoted as
+// Guard.Quote writes it.
+func (c Cover) Covers(tool, quoted string) bool {
+	switch {
+	case c.Any:
+		return true
+	case c.Call != "":
+		return c.Call == quoted
+	}
+	return slices.Contains(c.Tools, tool)
+}
+
+type originKey struct{}
+
+// WithOrigin returns a context that carries the origin.
+func WithOrigin(ctx context.Context, origin Origin) context.Context {
+	return context.WithValue(ctx, originKey{}, origin)
+}
+
+// OriginFrom returns the origin carried by the context. Outside a task, for
+// example a call made from the command line, it returns the zero Origin.
+func OriginFrom(ctx context.Context) Origin {
+	origin, _ := ctx.Value(originKey{}).(Origin)
+	return origin
+}
+
+type wordsKey struct{}
+
+// WithWords returns a context that carries the agent's words for the calls
+// made under it: the text its model wrote in the turn with them. The loop
+// sets them for each turn, a worker's to its own; the classifier reads
+// them as an explanation, never as permission.
+func WithWords(ctx context.Context, words string) context.Context {
+	return context.WithValue(ctx, wordsKey{}, words)
+}
+
+// WordsFrom returns the agent's words carried by the context, or "".
+func WordsFrom(ctx context.Context) string {
+	words, _ := ctx.Value(wordsKey{}).(string)
+	return words
+}

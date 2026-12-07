@@ -1,0 +1,4 @@
+name: retention
+schedule: idle 24h
+keep_notebook: false
+prompt: Load the retention skill and run its cleanup script with shell in the home box. Report what it changed, as its summary line counts it, when anything was removed, archived or deleted, or it reported an error; when its summary line is all zeros, end with kind nothing.

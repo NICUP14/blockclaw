@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+#
+# Uninstalls one block:
+#
+#   sudo claw uninstall <name> [--dry-run] [--purge]
+#
+# `claw uninstall` runs this script with the arguments unchanged; it can
+# also be run itself, as root.
+#
+# It reads the receipt blocks/install wrote, /var/lib/claw/blocks/<name>.installed
+# (blocks/receipt.sh), and removes exactly what it lists as the block's:
+# its box, its step in one of Claw's boxes and that step's files, its part of
+# that box's contract, its skills, its jobs and its protected ability.
+# Nothing else is touched, and no block ships an uninstall of its own.
+#
+# Kept, and said so:
+#   - a job or a protected ability that is yours: one blocks/install kept
+#     because yours differed, or one you edited or switched off since;
+#   - the block's data, the state and share folders of its own box, unless
+#     --purge is given;
+#   - its secrets: it prints the command for each, since a secret may
+#     serve something else too. A request for one that is still waiting,
+#     filed by the block's installer (root's), is removed; one Claw filed
+#     stays.
+#
+# --dry-run prints what it would remove and keep, and changes nothing.
+#
+# Nothing of Claw is restarted, and it waits for nothing: the kernel notices
+# within seconds that the ability, skills and jobs are gone, rebuilds a box
+# whose recipe lost the block's step, and deletes the instance of a box
+# whose folder is gone.
+#
+# Only the owner runs it, on the host, as root: no tool of Claw's reaches
+# it, and the receipts are root's alone.
+#
+# What it prints is also kept in logs/uninstall-<name>-<YYYY-MM-DD-HHMM>.log
+# at the root of the repository, yours to read (tools/log.sh).
+
+set -euo pipefail
+umask 022
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+etc=/etc/claw
+workspace=/home/claw/.claw
+usage="usage: sudo claw uninstall <name> [--dry-run] [--purge]"
+
+name=""
+dry=""
+purge=""
+for arg in "$@"; do
+	case "$arg" in
+	--dry-run) dry=1 ;;
+	--purge) purge=1 ;;
+	-*)
+		echo "$usage" >&2
+		exit 2
+		;;
+	*)
+		[[ -z "$name" ]] || {
+			echo "$usage" >&2
+			exit 2
+		}
+		name=$arg
+		;;
+	esac
+done
+if [[ ! "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+	echo "$usage" >&2
+	exit 2
+fi
+if [[ $EUID -ne 0 ]]; then
+	echo "blocks belong to root; run this with sudo" >&2
+	exit 1
+fi
+# shellcheck source=../tools/log.sh
+source "$here/../tools/log.sh"
+# shellcheck source=receipt.sh
+source "$here/receipt.sh"
+log_to "$(cd "$here/.." && pwd)" "uninstall-$name"
+finish() {
+	local status=$?
+	if ((status != 0)); then
+		echo "FAIL     blocks/uninstall: $name stopped (exit $status); see the lines above"
+	elif [[ -n "$dry" ]]; then
+		echo "blocks/uninstall: $name, dry run: nothing was changed"
+	else
+		echo "blocks/uninstall: $name uninstalled, every step ok"
+	fi
+}
+trap finish EXIT
+
+say() { printf '%-8s %s\n' "$1" "$2"; }
+
+receipt="$receipts/$name.installed"
+if [[ ! -e "$receipt" ]]; then
+	echo "There is no receipt for $name ($receipt), so there is nothing this can remove by itself. blocks/install writes one: run sudo claw install $name once, then this again." >&2
+	exit 1
+fi
+if ! receipt_trusted "$receipt"; then
+	echo "Cannot uninstall $name: $receipt or its folder is not root's alone, so it is not trusted. Look at it; to write a new one, delete it and run sudo claw install $name." >&2
+	exit 1
+fi
+# Every entry is checked before anything is removed.
+entries="$(receipt_entries "$receipt")"
+
+# --- what is the block's: the last placed goes first ---
+boxes=()
+steps=()
+secrets=()
+while IFS=$'\t' read -r what path sum; do
+	case "$what" in
+	"") ;;
+	secret) secrets+=("$path") ;;
+	kept-*) say kept "${what#kept-} $path: yours, which differed from the block's at its install; to remove it too: sudo rm $path" ;;
+	*)
+		[[ "$what" != box ]] || boxes+=("${path##*/}")
+		[[ "$what" != step ]] || steps+=("$(basename "$(dirname "$(dirname "$path")")")")
+		receipt_drop "$what" "$path" "$sum" "$dry"
+		;;
+	esac
+done < <(tac <<<"$entries")
+
+# --- its data ---
+# A box of its own keeps its work in the workspace: its state and its
+# share folder. A step in one of Claw's boxes shares that box's state
+# with the rest of it, so nothing there is the block's alone.
+for box in "${boxes[@]}"; do
+	for data in "$workspace/state/$box" "$workspace/share/$box"; do
+		if [[ ! -e "$data" ]]; then
+			continue
+		elif [[ -z "$purge" ]]; then
+			say kept "data $data; to delete it: sudo rm -r $data"
+		elif [[ -n "$dry" ]]; then
+			say would "remove data $data"
+		else
+			rm -rf -- "$data"
+			say removed "data $data"
+		fi
+	done
+done
+for box in "${steps[@]}"; do
+	say kept "what its server kept in the $box box's state, $workspace/state/$box, shared with the rest of that box; its guide says which files are its"
+done
+
+# --- its secrets ---
+for secret in "${secrets[@]}"; do
+	# Its request, if it still waits for sudo claw secret setup: the
+	# installer's, root's. A request Claw filed is the kernel's user's,
+	# and stays.
+	# The folder is the kernel's user's: never through a link in its place.
+	requests=/var/lib/claw/secret-requests
+	request="$requests/$secret"
+	if [[ -d "$requests" && ! -L "$requests" && -f "$request" && ! -L "$request" && "$(stat -c %u "$request")" == 0 ]]; then
+		if [[ -n "$dry" ]]; then
+			say would "remove the request for $secret"
+		else
+			rm -f -- "$request"
+			say removed "the request for $secret"
+		fi
+	fi
+	say secret "$secret is kept. If nothing else uses it: sudo claw secret remove $secret. To see what it serves: sudo claw secret list"
+done
+
+if [[ -n "$dry" ]]; then
+	exit 0
+fi
+rm -f -- "$receipt"
+say removed "receipt $receipt"
+
+# --- what Claw does now, by itself ---
+echo "Claw notices within seconds: the ability and skills that were removed are gone from its tasks, and the jobs no longer run."
+for box in "${steps[@]}"; do
+	echo "It rebuilds the $box box without the block's step; that box's state is kept."
+done
+for box in "${boxes[@]}"; do
+	echo "It deletes the instance of the $box box, whose folder is gone."
+done

@@ -1,0 +1,15 @@
+name: daily-digest
+schedule: "0 19 * * *"
+chat: Digest
+notify: digest
+keep_notebook: false
+prompt: >-
+  Summarise my day from whatever Claw's tools offer about it: tasks done
+  and failed today and what they cost, actions the classifier blocked,
+  abilities installed, removed or changed today and any that are
+  degraded, issues seen today (new, recurring, or back after a fix), what
+  was learned today and where it came from, and reminders still open and
+  those of tomorrow. Take each from the tool for it (a module's, or one
+  in a box's catalog); when nothing provides a part, skip
+  it without saying so. Start with what needs me, name tasks by what they
+  were for, not by their number, and skip anything empty.

@@ -1,0 +1,18 @@
+# The home box: the one place where commands may change the
+# workspace itself, such as sorting files into a task's out/ folder,
+# archiving old tasks or tidying the share folders. Every other box
+# reads the workspace and writes only its own state and share folder.
+#
+# It has no internet, so nothing it reads can be sent out from here, and
+# Claw honours `workspace: read-write` and `expose` only for boxes
+# in /etc/claw/boxes, which is root's. Its own state stays hidden
+# from the others, and theirs from it; the abilities' own folders stay
+# read-only here too.
+# Its contract: what the box is for, its tool's description, and
+# the skills that go with it.
+description: The one box whose shell writes the workspace itself, such as a task's out/ folder; offline, and it sees no box's state
+skills: []
+type: container
+image: images:debian/13
+internet: false
+workspace: read-write

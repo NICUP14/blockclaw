@@ -1,0 +1,9 @@
+# The doc box: tools for modifying, building and converting documents.
+# It needs no outside network access.
+# Its contract: what the box is for, its tool's description, and
+# the skills that go with its tools.
+description: Convert, build and edit documents, with PDF tools, text recognition and office files
+skills: [doc-guide]
+type: container
+image: images:debian/13
+internet: false

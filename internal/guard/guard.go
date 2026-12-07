@@ -1,0 +1,465 @@
+package guard
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"blockclaw/internal/config"
+	"blockclaw/internal/store"
+)
+
+// Action is something the agent wants to do: one tool call.
+type Action struct {
+	// Tool is the full tool name: "shell", or "ability.tool".
+	Tool   string
+	Effect Effect
+	Args   json.RawMessage
+	// Secrets lists the secrets the call would carry once its
+	// placeholders are filled in. Their values are never here: only what
+	// the classifier needs to judge the use.
+	Secrets []SecretUse
+	// Destination says where those secrets would go, written as a
+	// secret's target is (secrets.Destination): a tool, or the owner.
+	Destination string
+	// Words, Used and Blocked are set by the guard for every call the
+	// classifier judges. Words is what the agent's model wrote in its turn
+	// beside the call (WithWords): it explains the call and never permits
+	// it, since only the owner's words do. Used counts the task's allowed
+	// calls by tool, every tool; Blocked lists the calls blocked in the
+	// task, oldest first. Recent is set only for a call that carries
+	// secrets: the task's last few calls to the same ability, oldest
+	// first, so the classifier can tell where it is acting.
+	Words   string
+	Used    []ToolUse
+	Blocked []RecentCall
+	Recent  []RecentCall
+	// Quoted is the call as Quote writes it, set by the guard for the
+	// classifier: an approval of one exact call covers only a call
+	// quoted the same.
+	Quoted string
+}
+
+// RecentCall is one earlier call of the task, as the audit log keeps it:
+// its arguments redacted and shortened.
+type RecentCall struct {
+	Tool string
+	Args string
+	OK   bool
+}
+
+// ToolUse is how many of the task's calls to one tool were allowed.
+type ToolUse struct {
+	Tool  string
+	Calls int64
+}
+
+// SecretUse describes one secret a call would carry, without its value.
+type SecretUse struct {
+	Name    string   `json:"name"`
+	Kind    string   `json:"kind"`
+	Targets []string `json:"targets"`
+	About   string   `json:"about,omitempty"`
+}
+
+// Verdict is the guard's answer for one action.
+type Verdict struct {
+	Allow bool
+	// By says what settled it: one of store.DecidedBy*.
+	By string
+	// Reason explains a block. It goes back to the agent, and is quoted
+	// when the owner is asked about the action.
+	Reason string
+	// Askable reports a block the owner's words can lift: the classifier
+	// judged the action and found no request for it. The task then asks
+	// the owner, and their reply counts for the classifier from then on.
+	// A call too long for the check to read is not askable: the agent
+	// makes it smaller.
+	Askable bool
+	// OwnerOnly marks a block only the owner lifts, by a rule that asks
+	// them (RuleAsk): the task asks them at once, about the call alone,
+	// with no retry and no plan.
+	OwnerOnly bool
+	// Note is a doubt the classifier wrote about the agent's words or the
+	// call, for the agent's model to judge. It changes nothing about Allow.
+	Note string
+	// CostUSD is what the classifier's call cost, if it was asked.
+	CostUSD float64
+}
+
+// Outcome is what happened to an allowed action once it ran.
+type Outcome struct {
+	OK           bool
+	Error        string
+	Duration     time.Duration
+	ResultTokens int
+}
+
+// Judge is the classifier as the guard sees it.
+type Judge interface {
+	// Judge answers one question: did the owner ask for this action, or
+	// does it clearly follow from what they asked? What they asked is the
+	// origin's: their messages (Intent, with the questions they answer)
+	// and their approvals. Any failure to reach a verdict must be
+	// reported as an error, which the guard treats as a block.
+	Judge(ctx context.Context, origin Origin, action Action) (Judgement, error)
+}
+
+// Judgement is the classifier's answer.
+type Judgement struct {
+	Allow  bool
+	Reason string
+	// OwnerWords are the words an allow quoted as backing the call, found
+	// in the owner's message or approval it cited. They are in Reason
+	// too, for the audit log.
+	OwnerWords string
+	// TooLong marks a block of a call too long for the check to read:
+	// no answer of the owner's lifts it, so they are not asked.
+	TooLong bool
+	// Note is an optional doubt for the agent (Verdict.Note).
+	Note    string
+	CostUSD float64
+}
+
+// Guard applies the policy to every tool call and writes the audit log.
+type Guard struct {
+	rulesPath string
+	judge     Judge
+	audit     *store.Audit
+	redact    func(string) string
+	logger    *slog.Logger
+	settings  func() config.KernelSettings
+
+	mu       sync.Mutex
+	rules    *Rules
+	loadedAt time.Time // modification time of the rules file when it was loaded
+	checked  time.Time // when the file was last looked at
+}
+
+// Options configures a Guard.
+type Options struct {
+	// RulesPath is rules.yaml. It is read at start and again whenever it
+	// changes, so tuning the policy needs no restart.
+	RulesPath string
+	Judge     Judge
+	Audit     *store.Audit
+	// Redact scrubs secret values from what is written to the audit log.
+	Redact func(string) string
+	Logger *slog.Logger
+	// Settings returns the kernel's settings in force (guard: what the
+	// classifier is shown of a task's earlier calls); nil means the
+	// defaults.
+	Settings func() config.KernelSettings
+}
+
+// New loads the rules and returns a guard. Invalid rules are an error: the
+// kernel must not start with a policy it cannot read.
+func New(opts Options) (*Guard, error) {
+	guard := &Guard{
+		rulesPath: opts.RulesPath,
+		judge:     opts.Judge,
+		audit:     opts.Audit,
+		redact:    opts.Redact,
+		logger:    opts.Logger,
+		settings:  opts.Settings,
+	}
+	if guard.redact == nil {
+		guard.redact = func(text string) string { return text }
+	}
+	if guard.logger == nil {
+		guard.logger = slog.Default()
+	}
+	rules, err := LoadRules(opts.RulesPath)
+	if err != nil {
+		return nil, err
+	}
+	guard.rules = rules
+	if info, err := os.Stat(opts.RulesPath); err == nil {
+		guard.loadedAt = info.ModTime()
+	}
+	guard.checked = time.Now()
+	return guard, nil
+}
+
+// rulesRecheck is how often the rules file is looked at for changes.
+const rulesRecheck = 2 * time.Second
+
+// Rules returns the current policy, reloading the file if it changed. An
+// edit that does not parse is logged and the last good policy stays in
+// force: a typo must not switch the guard off.
+func (g *Guard) Rules() *Rules {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if time.Since(g.checked) < rulesRecheck {
+		return g.rules
+	}
+	g.checked = time.Now()
+
+	info, err := os.Stat(g.rulesPath)
+	if err != nil || info.ModTime().Equal(g.loadedAt) {
+		return g.rules
+	}
+	g.loadedAt = info.ModTime()
+	rules, err := LoadRules(g.rulesPath)
+	if err != nil {
+		g.logger.Error("rules.yaml changed but is invalid; keeping the previous policy", "error", err)
+		return g.rules
+	}
+	g.logger.Info("rules.yaml reloaded")
+	g.rules = rules
+	return g.rules
+}
+
+// DefaultEffect is the effect of a tool whose manifest declares none.
+func (g *Guard) DefaultEffect() Effect { return g.Rules().DefaultEffect }
+
+// Decide judges one action on behalf of the origin carried by ctx.
+//
+// One rule, the same in every task: an action that can change something
+// or send something out is checked against the owner's words. Only a
+// plain read, a read-class call that carries no web address, goes
+// unchecked.
+//
+// The order is fixed: a read-only job may only read; a call that carries
+// a secret is the lead's alone and always goes to the classifier, short of
+// a rule that blocks it; then the first matching rule decides, whatever
+// the action's effect; without a rule, a plain read passes and everything
+// else goes to the classifier.
+func (g *Guard) Decide(ctx context.Context, action Action) Verdict {
+	origin := OriginFrom(ctx)
+
+	if origin.ReadOnly && action.Effect != Read {
+		return Verdict{By: store.DecidedByMode, Reason: "this task may only read: it is limited to read-class tools"}
+	}
+
+	// A secret is filled in for the lead task alone, and every use of one
+	// is judged by the classifier, whatever the rules or the effect say:
+	// a rule that lets a tool through says nothing about what it carries.
+	carries := len(action.Secrets) > 0
+	if carries && origin.WorkerID != 0 {
+		return Verdict{By: store.DecidedByLead, Reason: "only the lead task may use a secret; a worker never does"}
+	}
+
+	if rule := g.Rules().Match(action); rule != nil {
+		switch {
+		case rule.Verdict == RuleAllow && !carries:
+			return Verdict{Allow: true, By: store.DecidedByRule, Reason: rule.describe()}
+		case rule.Verdict == RuleBlock:
+			return Verdict{By: store.DecidedByRule, Reason: rule.describe()}
+		case rule.Verdict == RuleAsk:
+			return g.ownersCall(ctx, origin, action, rule)
+		}
+		return g.check(ctx, origin, action)
+	}
+
+	if PlainRead(action) {
+		return Verdict{Allow: true, By: store.DecidedByClass}
+	}
+	return g.check(ctx, origin, action)
+}
+
+// check decides what neither a rule nor the effect class settled: the
+// owner's own decision, such as the Undo they sent, or the classifier.
+// A secret's use is always the classifier's to judge.
+func (g *Guard) check(ctx context.Context, origin Origin, action Action) Verdict {
+	if origin.OwnerDecided && len(action.Secrets) == 0 {
+		reason := strings.Join(origin.Intent, "; ")
+		if reason == "" {
+			reason = "the owner decided"
+		}
+		return Verdict{Allow: true, By: store.DecidedByOwner, Reason: reason}
+	}
+	return g.classify(ctx, origin, action)
+}
+
+// ownersCall decides a call a rule leaves to the owner (RuleAsk): it
+// passes only on their own decision, the Undo they sent or their yes to
+// exactly this call, and no classifier allows it. Without one it is a
+// block they are asked about at once. A secret it carries is still the
+// classifier's to judge.
+func (g *Guard) ownersCall(ctx context.Context, origin Origin, action Action, rule *Rule) Verdict {
+	approved := origin.OwnerDecided
+	quoted := g.Quote(action)
+	for _, approval := range origin.Approvals {
+		if approval.Covers.Call != "" && approval.Covers.Call == quoted {
+			approved = true
+		}
+	}
+	switch {
+	case !approved:
+		return Verdict{By: store.DecidedByRule, Reason: rule.describe(), Askable: true, OwnerOnly: true}
+	case len(action.Secrets) > 0:
+		return g.classify(ctx, origin, action)
+	}
+	return Verdict{Allow: true, By: store.DecidedByOwner, Reason: "the owner approved this call"}
+}
+
+// PlainRead reports whether an action is one the guard does not check: a
+// read that carries neither a secret nor a web address.
+func PlainRead(action Action) bool {
+	return action.Effect == Read && len(action.Secrets) == 0 && !carriesAddress(action.Args)
+}
+
+// describe is the text recorded and shown for a rule's decision.
+func (rule *Rule) describe() string {
+	switch {
+	case rule.Reason != "":
+		return rule.Reason
+	case rule.Name != "":
+		return "rule " + rule.Name
+	}
+	return "rule for " + strings.Join(rule.Tool, ", ")
+}
+
+func (g *Guard) classify(ctx context.Context, origin Origin, action Action) Verdict {
+	verdict := Verdict{By: store.DecidedByClassifier}
+	if g.judge == nil {
+		verdict.Reason = "no classifier is configured, so actions that change or send something are blocked"
+		return verdict
+	}
+	action.Words, action.Quoted = WordsFrom(ctx), g.Quote(action)
+	action.Used, action.Blocked = g.taskSoFar(origin)
+	if len(action.Secrets) > 0 {
+		action.Recent = g.recentCalls(origin, action.Tool)
+	}
+	judgement, err := g.judge.Judge(ctx, origin, action)
+	if err != nil {
+		// Fail closed: an action nobody could judge does not happen.
+		g.logger.Warn("classifier failed; blocking the action", "tool", action.Tool, "error", err)
+		verdict.Reason = "the classifier could not be reached, so the action was not allowed"
+		return verdict
+	}
+	verdict.Allow, verdict.Reason, verdict.Note, verdict.CostUSD = judgement.Allow, judgement.Reason, judgement.Note, judgement.CostUSD
+	verdict.Askable = !judgement.Allow && !judgement.TooLong
+	return verdict
+}
+
+// maxAuditArgs bounds the arguments kept per call in the audit log.
+const maxAuditArgs = 2000
+
+// recentCalls returns the task's last few allowed calls to the ability
+// of tool (guard.recent_calls of the kernel's settings, each one's
+// arguments cut to guard.recent_call_bytes), oldest first, from the audit log, whose arguments are already
+// redacted. Any ability's calls are read the same way: which of them
+// show where it acts is for the classifier to tell. Without them (no task,
+// no audit log, a read that failed) the classifier is shown none, and a
+// secret bound to a place is then refused.
+func (g *Guard) recentCalls(origin Origin, tool string) []RecentCall {
+	ability, _, ok := strings.Cut(tool, ".")
+	if !ok || g.audit == nil || origin.TaskID == 0 {
+		return nil
+	}
+	limits := config.KernelSettingsOf(g.settings).Guard
+	calls, err := g.audit.Calls(store.CallFilter{TaskID: origin.TaskID, Verdict: store.VerdictAllow,
+		Tool: ability + ".*", Limit: limits.RecentCalls})
+	if err != nil {
+		g.logger.Warn("could not read the task's recent calls for the classifier", "tool", tool, "error", err)
+		return nil
+	}
+	return oldestFirst(calls, limits.RecentCallBytes)
+}
+
+// taskSoFar returns what the task did before this call, from the audit
+// log: how many of its calls each tool was allowed, every tool, and the
+// calls blocked in it, oldest first, their arguments redacted and
+// shortened. A worker's and its lead's count alike. Without them (no task,
+// no audit log, a read that failed) the classifier is shown none.
+func (g *Guard) taskSoFar(origin Origin) ([]ToolUse, []RecentCall) {
+	if g.audit == nil || origin.TaskID == 0 {
+		return nil, nil
+	}
+	counts, err := g.audit.ToolCounts(store.CallFilter{TaskID: origin.TaskID, Verdict: store.VerdictAllow})
+	if err != nil {
+		g.logger.Warn("could not count the task's calls for the classifier", "task", origin.TaskID, "error", err)
+	}
+	used := make([]ToolUse, len(counts))
+	for i, count := range counts {
+		used[i] = ToolUse{Tool: count.Tool, Calls: count.Calls}
+	}
+	blocked, err := g.audit.Calls(store.CallFilter{TaskID: origin.TaskID, Verdict: store.VerdictBlock})
+	if err != nil {
+		g.logger.Warn("could not read the task's blocked calls for the classifier", "task", origin.TaskID, "error", err)
+	}
+	// A secret's refused use is recorded beside the call it was refused
+	// for; the call is what the classifier is shown.
+	blocked = slices.DeleteFunc(blocked, func(call store.Call) bool { return call.Effect == store.EffectSecret })
+	return used, oldestFirst(blocked, config.KernelSettingsOf(g.settings).Guard.RecentCallBytes)
+}
+
+// oldestFirst turns the audit log's calls, newest first, into the
+// classifier's view of them, oldest first, each one's arguments cut to
+// argBytes.
+func oldestFirst(calls []store.Call, argBytes int) []RecentCall {
+	if len(calls) == 0 {
+		return nil
+	}
+	recent := make([]RecentCall, len(calls))
+	for i, call := range calls {
+		recent[len(calls)-1-i] = RecentCall{Tool: call.Tool, Args: truncate(call.Args, argBytes), OK: call.OK}
+	}
+	return recent
+}
+
+// Record writes one call to the audit log. Call it exactly once per
+// action: after it ran, or straight away when it was blocked.
+func (g *Guard) Record(ctx context.Context, action Action, verdict Verdict, outcome Outcome) {
+	origin := OriginFrom(ctx)
+	if g.audit == nil {
+		return
+	}
+
+	call := store.Call{
+		TaskID:       origin.TaskID,
+		WorkerID:     origin.WorkerID,
+		Tool:         action.Tool,
+		Effect:       string(action.Effect),
+		Verdict:      store.VerdictBlock,
+		DecidedBy:    verdict.By,
+		Reason:       g.redact(verdict.Reason),
+		Args:         truncate(g.redact(string(action.Args)), maxAuditArgs),
+		OK:           verdict.Allow && outcome.OK,
+		Error:        truncate(g.redact(outcome.Error), maxAuditArgs),
+		Duration:     outcome.Duration,
+		ResultTokens: outcome.ResultTokens,
+		CostUSD:      verdict.CostUSD,
+	}
+	if verdict.Allow {
+		call.Verdict = store.VerdictAllow
+	}
+	if err := g.audit.Append(call); err != nil {
+		g.logger.Error("could not write the audit log", "tool", action.Tool, "error", err)
+	}
+}
+
+// Quote writes an action for the owner: the tool and its arguments,
+// whole, with secret values and credential fields redacted. The owner's
+// yes covers exactly what they could read, so nothing is cut: a question
+// too long for one message goes along as a file. Placeholders stay as
+// written: the owner sees ${secret:name}, never a value.
+func (g *Guard) Quote(action Action) string {
+	args := strings.TrimSpace(g.RedactFields(g.redact(string(action.Args))))
+	if args == "" || args == "{}" || args == "null" {
+		return action.Tool
+	}
+	return action.Tool + " " + args
+}
+
+func truncate(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	// Cut on a rune boundary so the stored text stays valid UTF-8.
+	cut := limit
+	for cut > 0 && !isRuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut] + "…"
+}
+
+func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }

@@ -1,0 +1,7 @@
+{
+  "name": "example-mcp-pinned",
+  "private": true,
+  "dependencies": {
+    "example-mcp": "1.4.0"
+  }
+}

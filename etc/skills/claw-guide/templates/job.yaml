@@ -1,0 +1,67 @@
+# A scheduled job: a name, a schedule and a prompt. Every run is a fresh
+# task, started like one from chat and held to the same guard.
+#
+# Where it goes:
+#   /etc/claw/jobs/<name>.yaml      the owner's (root's); the agent cannot
+#                                   change it. An empty file of a job's
+#                                   name there switches that job off.
+#   the jobs module's tools         the agent's own jobs (jobs.save)
+# The kernel picks a change up by itself; nothing is restarted.
+#
+# This example is a watch: it has an end condition (until) and a check.
+# For a recurring chore or report, leave out until and check.
+
+# Lower-case letters, digits and dashes, starting with a letter. It is
+# also the file name.
+name: example-watch
+
+# Five cron fields: minute hour day-of-month month day-of-week, in the
+# machine's time zone. "*/30 8-20 * * 1-5" is every half hour from 8:00
+# to 20:30 on weekdays.
+schedule: "*/30 8-20 * * 1-5"
+# Or, for a chore run when Claw is idle, at most once every so often
+# (at least 1h):
+#   schedule: idle 24h
+
+# The chat the job runs and reports in; it is opened the first time.
+# Left out: the jobs module's chat, Jobs.
+chat: Watches
+
+# read limits the runs to tools that only look (read-class effects). Left
+# out: the same guard as any task.
+mode: read
+
+# The model role its runs use, from roles in config.yaml (fast, default,
+# smart). Left out: default.
+role: fast
+
+# digest folds its reports into the evening digest. Left out: each report
+# follows the job_report line of notify in /etc/claw/jobs/config.yaml.
+notify: digest
+
+# Whether the runs keep a notebook for the next one (where to look, what
+# was found last time). A notebook is the agent's writing, never the
+# owner's words; a chore that needs no memory between runs is simpler with
+# false. Left out: true.
+keep_notebook: true
+
+# For a watch: when it is done. The run that finds it so deletes the job.
+until: the order for example.com shows as delivered
+
+# For a watch: read-only tool calls, written as ability.tool with
+# their arguments, that answer the job's question. They run first, without
+# a model; a full run starts only when their output changed in a way that
+# matters. A box's catalog lists its tools; a module's are its actions.
+check:
+  - tool: example.get_status
+    args:
+      order: "1042"
+
+# What each run does, in the owner's words.
+prompt: >-
+  Check whether my order 1042 at example.com has shipped or been
+  delivered. Tell me when its status changes, with the carrier and the
+  expected date, and suggest a reminder for the delivery day.
+
+# Not written by hand: intent (the owner's messages that asked for a job
+# the agent made) and notebook (what the runs keep) are Claw's.

@@ -1,0 +1,59 @@
+# The jobs module's settings. Every value here is the default: change
+# one, and Claw uses it from the next use on, without a restart. A key
+# left out, or the whole file, means the default. A file with an unknown
+# key or a bad value is not used: the last good settings stay, and Claw
+# doctor says what is wrong. Numbers must be above zero; durations are
+# written like 30s, 10m or 6h.
+#
+# The jobs themselves are the other files in this folder, one per job:
+# change a job's schedule or prompt there, and an empty file switches it
+# off. This file is not a job.
+
+# How often the schedules are looked at (at most 1m: cron works in
+# minutes).
+every: 30s
+
+# The least an idle job ("idle 24h") waits between runs: the quiet hours
+# are for chores, not for watching. The agent cannot save one that asks
+# for less, and one written by hand runs no more often than this.
+idle_least: 1h
+
+# A watch's check: the read-only calls that run before a full run.
+check:
+  # Characters of its output kept for next time and shown to the
+  # judgement.
+  output_chars: 24000
+  # Characters of a failed call's error, as the run sees it.
+  error_chars: 300
+  # How long a job whose check keeps failing waits between full runs, so
+  # a broken check does not cost one every time.
+  broken_retry: 6h
+
+# How long a run counts as running, for jobs.run and /jobs run, when its
+# end is never heard (a run the owner stopped ends without one).
+running_for: 2h
+
+# /jobs and jobs.list.
+overview:
+  # Characters of each job's prompt.
+  prompt_chars: 160
+  # Characters of each job's notes.
+  notebook_chars: 160
+
+# jobs.runs, the list of a job's runs, when the call does not say.
+runs:
+  # How far back it looks.
+  window: 168h
+  # How many runs it lists.
+  default: 30
+  # The most it lists, whatever the call asks for.
+  most: 200
+
+# Whether the jobs' reports make your phone buzz. A report its job marks
+# urgent always does.
+notify:
+  # Every job but a digest: true, false or when_relevant (when the run,
+  # or the check, finds it worth a notification).
+  job_report: when_relevant
+  # A job with notify: digest, such as the evening digest.
+  digest: true

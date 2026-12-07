@@ -1,0 +1,59 @@
+#!/bin/sh
+# docbuilder: ONLYOFFICE Document Builder, run on one builder script.
+#
+# Document Builder's own launcher passes its arguments unquoted and has no
+# --help, which is where Claw takes a tool's description from. This
+# wrapper quotes them, answers --help, and reads the script from standard
+# input when no script file is given, so one call can carry its script.
+set -eu
+
+readonly PROGRAM_DIR=/opt/onlyoffice/documentbuilder
+
+usage() {
+    cat <<'EOF'
+Usage: docbuilder [--argument=JSON] [SCRIPT]
+ONLYOFFICE Document Builder: creates, edits and converts Word, Excel and PowerPoint files (docx, xlsx, pptx; also odt, ods, odp, rtf, txt, pdf) by running a builder script, a small JavaScript program. Without SCRIPT, the script is read from standard input.
+A script creates or opens one file, changes it through the Api object, saves it and closes it:
+  builder.CreateFile("docx");                 // or builder.OpenFile("/path/to/in.xlsx");
+  var doc = Api.GetDocument();                 // Api.GetActiveSheet() for xlsx, Api.GetPresentation() for pptx
+  var p = Api.CreateParagraph(); p.AddText("Hello"); doc.Push(p);
+  builder.SaveFile("docx", "out.docx");        // a relative path is in the working folder
+  builder.CloseFile();
+--argument={"name":"value"} passes values the script reads as Argument["name"].
+A syntax error ends it with exit status 1. Any other error is silent: the script stops at the failing line, saves nothing and exits 0. So check that the saved file exists.
+EOF
+}
+
+case "${1:-}" in
+    -h | --help | help)
+        usage
+        exit 0
+        ;;
+esac
+
+# Every argument that does not start with "-" is a script file.
+script=""
+for arg in "$@"; do
+    case "${arg}" in
+        -*) ;;
+        *) script="${arg}" ;;
+    esac
+done
+
+export LD_LIBRARY_PATH="${PROGRAM_DIR}"
+if [ -n "${script}" ]; then
+    exec "${PROGRAM_DIR}/docbuilder" "$@"
+fi
+
+# No script file: take the script from standard input, in a temporary file
+# in the box's own temporary folder.
+mkdir -p "${TMPDIR:-/tmp}"
+input=$(mktemp --suffix=.docbuilder)
+trap 'rm -f "${input}"' EXIT
+cat >"${input}"
+if [ ! -s "${input}" ]; then
+    echo "docbuilder: no script: give a script file, or the script as standard input." >&2
+    usage >&2
+    exit 2
+fi
+"${PROGRAM_DIR}/docbuilder" "$@" "${input}"

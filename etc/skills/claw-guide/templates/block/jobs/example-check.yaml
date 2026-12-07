@@ -1,0 +1,14 @@
+# A job the block brings; once installed it is the owner's
+# (/etc/claw/jobs), and the agent cannot change it. Fields: ../../job.yaml.
+# chat is the chat its runs start in and report in. The goal says when to
+# stay quiet and how to name things; a routine check runs on the fast role.
+name: example-check
+schedule: "0 9 * * 1-5"
+mode: read
+role: fast
+chat: Helpdesk
+keep_notebook: false
+prompt: >-
+  Tell me about the example.com helpdesk tickets assigned to me that are
+  waiting for my answer, oldest first, each by its title and who asked.
+  If none is waiting, end with kind nothing.

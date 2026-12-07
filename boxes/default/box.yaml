@@ -1,0 +1,10 @@
+# The default box: where shell commands and every skill's scripts run.
+# Short-lived packages the agent installs land here and nowhere else;
+# `claw abilities rebuild default` wipes them.
+# Its contract: what the box is for, its tool's description, and
+# the skills that go with it.
+description: Where shell commands and skill scripts run by default, online; what a task installs here lasts until a rebuild
+skills: []
+type: container
+image: images:debian/13
+internet: true

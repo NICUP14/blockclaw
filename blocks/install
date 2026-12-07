@@ -1,0 +1,401 @@
+#!/usr/bin/env bash
+#
+# Installs one block next to Claw:
+#
+#   sudo claw install <name>
+#
+# `claw install` runs this script with the arguments unchanged; it can
+# also be run itself, as root.
+#
+# A block is a folder here, blocks/<name>: its manifest and
+# whatever it needs, from a box to its skills and its jobs.
+# Claw itself knows nothing about any of them: nothing is rebuilt, and
+# the running kernel picks each part up by itself. Nothing of a block
+# runs on the host. Every part is optional; what the folder has is what
+# gets installed:
+#
+#   box/                a box named <name>, into
+#                       /etc/claw/boxes/<name>; the kernel builds it.
+#                       Its src/ holds the files the recipe installs from
+#   install.sh, src/    its step in the recipe of one of Claw's own
+#                       boxes (default, home, protected), the one its
+#                       ability.yaml names, into
+#                       /etc/claw/boxes/<box>/recipe.d/<name>.sh,
+#                       and the files it installs from beside it, as
+#                       recipe.d/<name>/; the kernel rebuilds that box.
+#   box.yaml            when its ability runs in one of Claw's own
+#                       boxes: its part of that box's contract,
+#                       a description and skills only, into
+#                       /etc/claw/boxes/<box>/box.d/<name>.yaml
+#   ability.yaml        a protected ability, added with
+#                       `claw abilities add mcp ... --protected` as
+#                       /etc/claw/abilities/<name>.yaml. Its server
+#                       runs in the box it names, one that allows
+#                       secrets
+#   skills/<skill>/     skills, into /etc/claw/skills/<skill>
+#   docs/               its longer documents, into its guide skill's folder,
+#                       /etc/claw/skills/<name>-guide/docs, so the agent
+#                       reads what the owner reads
+#   secrets.yaml        the secrets it asks you to set: each one not set
+#                       yet becomes a request (claw secret request --from),
+#                       which sudo claw secret setup goes through
+#   jobs/*.yaml         scheduled jobs, into /etc/claw/jobs, where they
+#                       are yours: the agent cannot change them. An empty
+#                       file there of a job's name switches it off.
+#   README.md           for people; not installed
+#
+# Run it again after changing the folder: unchanged parts are left alone,
+# changed ones replaced. A job or a protected ability already in place is
+# kept when it differs, because it is yours to change there (a job you
+# edit or switch off, a manifest whose tools you allow); delete it first
+# to take the folder's.
+#
+# What it placed is written down in a receipt,
+# /var/lib/claw/blocks/<name>.installed (blocks/receipt.sh), which
+# `sudo claw uninstall <name>` replays. Run again, it removes what the
+# folder no longer ships, then replaces the receipt. A skill, job or
+# ability another block's receipt lists is that block's: it refuses one.
+# It also refuses a skill named like one of Claw's own (etc/skills/) and
+# a box/ named like one of Claw's own boxes (boxes/).
+#
+# What it prints is also kept in logs/install-<name>-<YYYY-MM-DD-HHMM>.log
+# at the root of the repository, yours to read (tools/log.sh).
+
+set -euo pipefail
+# Whatever root's own umask, what this installs is readable by the kernel's
+# user and writable by root only.
+umask 022
+
+name="${1:-}"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source="$here/$name"
+etc=/etc/claw
+
+if [[ ! "$name" =~ ^[a-z0-9][a-z0-9-]*$ || ! -d "$source" ]]; then
+	echo "usage: sudo claw install <name>, one of: $(cd "$here" && ls -d -- */ 2>/dev/null | tr -d / | xargs)" >&2
+	exit 2
+fi
+if [[ $EUID -ne 0 ]]; then
+	echo "blocks belong to root; run this with sudo" >&2
+	exit 1
+fi
+# shellcheck source=../tools/log.sh
+source "$here/../tools/log.sh"
+# shellcheck source=receipt.sh
+source "$here/receipt.sh"
+log_to "$(cd "$here/.." && pwd)" "install-$name"
+# One last line, as doctor ends, so a failure cannot scroll by unseen.
+staging=""
+build=""
+finish() {
+	local status=$?
+	[[ -z "$staging" ]] || rm -rf "$staging"
+	[[ -z "$build" ]] || rm -rf "$build"
+	if ((status == 0)); then
+		echo "blocks/install: $name installed, every step ok"
+	else
+		echo "FAIL     blocks/install: $name stopped (exit $status); see the lines above"
+	fi
+}
+trap finish EXIT
+
+say() { printf '%-8s %s\n' "$1" "$2"; }
+
+# The functions that do the work are never called as the condition of an
+# if, where bash would ignore set -e inside them and carry on after a
+# failed step. Only the checks are.
+
+# same_tree <from> <to>: true if the folder <to> is a copy of <from>.
+same_tree() { [[ -d "$2" ]] && diff --recursive --brief "$1" "$2" >/dev/null; }
+
+# mirror <from> <to>: makes the folder <to> a root-owned copy of <from>.
+mirror() {
+	rm -rf "$2"
+	install -d -m 755 "$(dirname "$2")"
+	cp --recursive --no-preserve=ownership "$1" "$2"
+	chmod --recursive u+rwX,go+rX,go-w "$2"
+}
+
+# --- what it holds, checked before anything is installed ---
+# The box its ability names: Claw's own, which always exist, or
+# the one it brings in box/ Claw's own are the boxes it ships
+# in the repository's boxes/ folder.
+own=""
+for dir in "$here"/../boxes/*/; do
+	own="${own:+$own, }$(basename "$dir")"
+done
+# Claw's own boxes and skills are bootstrap's, shipped beside this
+# script in boxes/ and etc/skills/: a block never replaces one.
+if [[ -d "$source/box" && -d "$here/../boxes/$name" ]]; then
+	echo "Cannot install $name: its box/ would replace Claw's own box $name ($own). Rename the block, or make it a step in that box with install.sh and box.yaml." >&2
+	exit 1
+fi
+for skill in "$source"/skills/*/; do
+	[[ -d "$skill" ]] || continue
+	skill="$(basename "$skill")"
+	if [[ -d "$here/../etc/skills/$skill" ]]; then
+		echo "Cannot install $name: its skill $skill is named like one of Claw's own skills ($etc/skills/$skill), which it would replace. Rename it in skills/ and wherever the block names it." >&2
+		exit 1
+	fi
+done
+box=""
+if [[ -f "$source/ability.yaml" ]]; then
+	box="$(sed -n 's/^box:[[:space:]]*\([a-z0-9-]*\).*/\1/p' "$source/ability.yaml" | head -n 1)"
+fi
+if [[ -n "$box" && ! -d "$here/../boxes/$box" ]]; then
+	if [[ ! -d "$source/box" || "$box" != "$name" ]]; then
+		echo "Cannot install $name: the box \"$box\" is not available. A block installs into one of Claw's boxes ($own) or provides its own in box/." >&2
+		exit 1
+	fi
+fi
+if [[ -e "$source/install.sh" || -e "$source/src" ]]; then
+	if [[ -z "$box" || ! -d "$here/../boxes/$box" ]]; then
+		echo "Cannot install $name: install.sh and src/ go into one of Claw's boxes ($own), which its ability.yaml names in box:; a block with a box of its own keeps them in box/." >&2
+		exit 1
+	fi
+	[[ -f "$source/install.sh" ]] || {
+		echo "Cannot install $name: it has src/ but no install.sh to install from it." >&2
+		exit 1
+	}
+fi
+if [[ -f "$source/box.yaml" && ( -z "$box" || ! -d "$here/../boxes/$box" ) ]]; then
+	echo "Cannot install $name: box.yaml is its part of one of Claw's boxes ($own), which its ability.yaml names in box:; a block with a box of its own keeps it in box/." >&2
+	exit 1
+fi
+if [[ -n "$box" && -d "$here/../boxes/$box" && ! -f "$source/box.yaml" ]]; then
+	echo "Cannot install $name: it runs in Claw's $box box, so it needs box.yaml: its description and skills there." >&2
+	exit 1
+fi
+if [[ -d "$source/docs" && ! -d "$source/skills/$name-guide" ]]; then
+	echo "Cannot install $name: docs/ goes into its guide skill, skills/$name-guide, which it does not have." >&2
+	exit 1
+fi
+
+# The receipt goes beside the kernel's state, which bootstrap makes.
+if [[ ! -d /var/lib/claw ]]; then
+	echo "Cannot install $name: there is no /var/lib/claw yet, where its receipt goes; sudo claw bootstrap makes it" >&2
+	exit 1
+fi
+# A skill, a job or an ability is one block's: another block whose
+# receipt lists the same name keeps it, and this one is refused before
+# anything is installed, rather than taking it over.
+wanted=()
+for skill in "$source"/skills/*/; do
+	[[ -d "$skill" ]] && wanted+=("skill $etc/skills/$(basename "$skill")")
+done
+for job in "$source"/jobs/*.yaml; do
+	[[ -e "$job" ]] && wanted+=("job $etc/jobs/$(basename "$job")")
+done
+[[ ! -f "$source/ability.yaml" ]] || wanted+=("ability $etc/abilities/$name.yaml")
+for other in "$receipts"/*.installed; do
+	[[ -e "$other" && "$other" != "$receipts/$name.installed" ]] || continue
+	owner="$(basename "$other" .installed)"
+	for item in "${wanted[@]}"; do
+		path="${item#* }"
+		if cut -f 2 "$other" | grep --quiet --line-regexp --fixed-strings -- "$path"; then
+			echo "Cannot install $name: its ${item%% *} $(basename "${path%.yaml}") is the block $owner's ($path, in $other). Two blocks cannot share one: rename it in one of them, or uninstall $owner first: sudo claw uninstall $owner" >&2
+			exit 1
+		fi
+	done
+done
+
+# What this run places, for the receipt: finish, at the top, deletes the
+# folder on the way out.
+staging="$(mktemp --directory)"
+placed="$staging/receipt"
+: >"$placed"
+# record <what> <path or name> [<file to take the checksum of>]
+record() {
+	if [[ -n "${3:-}" ]]; then
+		printf '%s\t%s\t%s\n' "$1" "$2" "$(receipt_sum "$3")" >>"$placed"
+	else
+		printf '%s\t%s\n' "$1" "$2" >>"$placed"
+	fi
+}
+
+# --- its box ---
+if [[ -d "$source/box" ]]; then
+	if same_tree "$source/box" "$etc/boxes/$name"; then
+		say ok "box $name"
+	else
+		mirror "$source/box" "$etc/boxes/$name"
+		say changed "box $name (the kernel builds it, or rebuilds it when its recipe, files or definition changed)"
+	fi
+	record box "$etc/boxes/$name"
+fi
+
+# --- its step in one of Claw's boxes, with its files ---
+if [[ -f "$source/install.sh" ]]; then
+	steps="$etc/boxes/$box/recipe.d"
+	if [[ ! -f "$etc/boxes/$box/box.yaml" ]]; then
+		echo "Cannot install $name: there is no box $box in $etc/boxes yet; sudo claw bootstrap installs Claw's own" >&2
+		exit 1
+	fi
+	unchanged=true
+	cmp --quiet "$source/install.sh" "$steps/$name.sh" || unchanged=false
+	if [[ -d "$source/src" ]]; then
+		same_tree "$source/src" "$steps/$name" || unchanged=false
+	elif [[ -e "$steps/$name" ]]; then
+		unchanged=false
+	fi
+	if $unchanged; then
+		say ok "step in box $box"
+	else
+		install -d -m 755 "$steps"
+		install -m 644 "$source/install.sh" "$steps/$name.sh"
+		rm -rf "$steps/$name"
+		if [[ -d "$source/src" ]]; then
+			mirror "$source/src" "$steps/$name"
+		fi
+		say changed "step in box $box (the kernel rebuilds it)"
+	fi
+	record step "$steps/$name.sh"
+	[[ ! -d "$source/src" ]] || record step-files "$steps/$name"
+fi
+
+# --- its part of that box's contract ---
+# A block that runs in one of Claw's own boxes cannot change
+# that box's box.yaml, which bootstrap keeps. Its own
+# box.yaml, a description and skills only, is a drop-in of it, in
+# box.d/, root's like the rest: its skills join the box's, and
+# its description follows the box's own.
+if [[ -f "$source/box.yaml" ]]; then
+	part="$etc/boxes/$box/box.d/$name.yaml"
+	if cmp --quiet "$source/box.yaml" "$part"; then
+		say ok "part of box $box"
+	else
+		install -d -m 755 "$(dirname "$part")"
+		install -m 644 "$source/box.yaml" "$part"
+		say changed "part of box $box"
+	fi
+	record box-part "$part"
+fi
+
+# --- its skills ---
+# The guide skill gets the block's docs/ in its folder: one text, for
+# the owner in the repository and for the agent in the skill.
+for skill in "$source"/skills/*/; do
+	[[ -d "$skill" ]] || continue
+	skill="$(basename "$skill")"
+	install -d "$staging/skills"
+	cp --recursive "$source/skills/$skill" "$staging/skills/$skill"
+	if [[ "$skill" == "$name-guide" && -d "$source/docs" ]]; then
+		rm -rf "$staging/skills/$skill/docs"
+		cp --recursive "$source/docs" "$staging/skills/$skill/docs"
+	fi
+	if same_tree "$staging/skills/$skill" "$etc/skills/$skill"; then
+		say ok "skill $skill"
+	else
+		mirror "$staging/skills/$skill" "$etc/skills/$skill"
+		say changed "skill $skill"
+	fi
+	record skill "$etc/skills/$skill"
+done
+
+# --- its jobs, the owner's ---
+# Root's files the agent cannot change. A job of the same name in the
+# agent's folder never runs: the owner's wins.
+for job in "$source"/jobs/*.yaml; do
+	[[ -e "$job" ]] || continue
+	base="$(basename "$job")"
+	installed="$etc/jobs/$base"
+	if cmp --quiet "$job" "$installed"; then
+		say ok "job ${base%.yaml}"
+		record job "$installed" "$installed"
+	elif [[ -e "$installed" && ! -s "$installed" ]]; then
+		say kept "job ${base%.yaml}: switched off, by the empty $installed"
+		record kept-job "$installed"
+	elif [[ -e "$installed" || -L "$installed" ]]; then
+		say kept "job ${base%.yaml}: yours differs from the folder's (diff $installed $job); to take the folder's, delete yours and run this again"
+		record kept-job "$installed"
+	else
+		install -d -m 755 "$etc/jobs"
+		install -m 644 "$job" "$installed"
+		say changed "job ${base%.yaml}"
+		record job "$installed" "$installed"
+	fi
+done
+
+# --- its protected ability, the owner's ---
+# Named like the folder (a test holds every block to it).
+if [[ -f "$source/ability.yaml" ]]; then
+	installed="$etc/abilities/$name.yaml"
+	if cmp --quiet "$source/ability.yaml" "$installed"; then
+		say ok "ability $name"
+		record ability "$installed" "$installed"
+	elif [[ -e "$installed" || -L "$installed" ]]; then
+		say kept "ability $name: yours differs from the folder's (diff $installed $source/ability.yaml); to take the folder's, delete yours and run this again"
+		record kept-ability "$installed"
+	else
+		claw abilities add mcp "$source/ability.yaml" --protected
+		say changed "ability $name"
+		record ability "$installed" "$installed"
+	fi
+	# The secrets it names, written [a, b] or one per line under secrets:,
+	# so that blocks/uninstall can say how to remove them.
+	awk '
+		/^secrets:/ {
+			line = $0
+			sub(/^secrets:[ \t]*/, "", line)
+			sub(/[ \t]*#.*/, "", line)
+			if (line == "") { list = 1; next }
+			gsub(/[][ \t"\047]/, "", line)
+			n = split(line, names, ",")
+			for (i = 1; i <= n; i++) if (names[i] != "") print names[i]
+			next
+		}
+		list && /^[ \t]*-/ {
+			line = $0
+			sub(/^[ \t]*-[ \t]*/, "", line)
+			sub(/[ \t]*#.*/, "", line)
+			gsub(/[ \t"\047]/, "", line)
+			if (line != "") print line
+			next
+		}
+		list && !/^[ \t]*(#|$)/ { list = 0 }
+	' "$source/ability.yaml" | while read -r secret; do
+		record secret "$secret"
+	done
+fi
+
+# --- the secrets it asks you for ---
+# Every run, so that a block installed before it asked, or a request
+# skipped and then removed, is asked again; a secret already set is not.
+if [[ -f "$source/secrets.yaml" ]]; then
+	claw secret request --from "$source/secrets.yaml" | while IFS= read -r line; do say secret "$line"; done
+	# Its names, so that blocks/uninstall and setup know them as the
+	# block's: each entry's name: line (a test holds the file to that).
+	sed -n 's/^[-[:space:]]*name:[[:space:]]*["'"'"']\{0,1\}\([a-z][a-z0-9_]*\).*/\1/p' "$source/secrets.yaml" | while read -r secret; do
+		grep --quiet --line-regexp --fixed-strings -- "$(printf 'secret\t%s' "$secret")" "$placed" || record secret "$secret"
+	done
+fi
+
+# --- its receipt ---
+# What an earlier run placed and this one no longer does is what the
+# folder stopped shipping: removed, as blocks/uninstall would, unless it is
+# a job or an ability you changed since. Then this run's list replaces the
+# receipt, root's alone.
+receipt="$receipts/$name.installed"
+install -d -m 700 "$receipts"
+if [[ -e "$receipt" ]]; then
+	if ! receipt_trusted "$receipt"; then
+		echo "Cannot install $name: $receipt or its folder is not root's alone, so it is not trusted; look at it, delete it and run this again" >&2
+		exit 1
+	fi
+	receipt_entries "$receipt" >"$staging/old"
+	while IFS=$'\t' read -r what path sum; do
+		case "$what" in
+		secret | kept-*) continue ;;
+		esac
+		if ! cut -f 2 "$placed" | grep --quiet --line-regexp --fixed-strings -- "$path"; then
+			receipt_drop "$what" "$path" "$sum"
+		fi
+	done <"$staging/old"
+fi
+{
+	echo "# blocks/install $name, $(date --iso-8601=seconds): what it placed (blocks/receipt.sh)"
+	cat "$placed"
+} >"$staging/new"
+install -m 600 "$staging/new" "$receipt.tmp"
+mv -f "$receipt.tmp" "$receipt"
+say ok "receipt $receipt"

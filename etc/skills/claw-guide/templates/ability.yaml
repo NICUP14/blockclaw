@@ -1,0 +1,72 @@
+# A protected ability: an MCP server that may receive secrets at its
+# start. Only the owner adds one:
+#
+#   sudo claw abilities add mcp ability.yaml --protected
+#
+# which puts it at /etc/claw/abilities/<name>.yaml. The kernel picks
+# it up within a few seconds. Then set each secret it lists, with its start
+# as a target:
+#
+#   sudo claw secret set example_token --target start:example
+#
+# Its server runs in a box of root's that allows secrets, such as
+# Claw's protected, where no code of the agent's runs; something must
+# install it there (a block's install.sh, its step in that box's
+# recipe). A server that needs no secret belongs in an ordinary box
+# instead (box-manifest.yaml).
+
+# Lower-case letters, digits and dashes; the tools are offered as
+# <name>.<tool>.
+name: example
+# One line: the ability's entry in its box's catalog.
+description: Read and update tickets in the example.com helpdesk
+
+# The box its server runs in: one in /etc/claw/boxes whose
+# box.yaml says `secrets: allowed`. Left out only for a remote server
+# (kind: http with a remote url), which Claw reaches itself.
+box: protected
+
+# The only secrets this ability may receive. ${secret:<name>} may appear
+# only in transport.env and transport.headers, never in command or args,
+# which show in process lists and logs.
+secrets: [example_token]
+
+transport:
+  # stdio: Claw starts command in the box's instance and speaks
+  # MCP over its standard input and output; the secrets in env reach the
+  # process as it starts, written nowhere. (http: a server already
+  # listening, with url and headers.)
+  kind: stdio
+  # An absolute path to a pinned, installed server, never a download at
+  # start-up (no npx, no uvx).
+  command: /opt/example-mcp/node_modules/.bin/example-mcp
+  args: ["--read-only-by-default"]
+  env:
+    EXAMPLE_API_URL: https://api.example.com
+    EXAMPLE_TOKEN: ${secret:example_token}
+
+# What each tool can do, which decides how the guard treats a call:
+#   read      only looks: unchecked, unless it takes a web address (url)
+#   local     changes files in the workspace, nothing outside: checked
+#   external  acts outside: checked
+# Checked means judged against the owner's words by the classifier, unless
+# a rule in rules.yaml settles it by name pattern (*.*delete*, *.*send*).
+# default covers every tool not named; left out, the policy's default
+# (rules.yaml) applies.
+effects:
+  default: read
+  update_ticket: external
+  delete_ticket: external
+
+# Tools the server offers but Claw never does: not listed, not found,
+# not called. Names or patterns.
+exclude: [run_script, "admin_*"]
+
+# How long one tool call may take; left out, the standard timeout.
+timeout: 2m
+
+# A real but harmless call the supervisor makes to see the server works,
+# instead of a plain ping that would not notice a frozen application.
+probe:
+  tool: list_queues
+  args: {limit: 1}

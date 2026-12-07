@@ -1,0 +1,35 @@
+# The reminders' settings. Every value here is the default: change one,
+# and Claw uses it from the next use on, without a restart. A key left
+# out, or the whole file, means the default. A file with an unknown key or
+# a bad value is not used: the last good settings stay, and claw doctor
+# says what is wrong. Numbers must be above zero; durations are written
+# like 30s, 10m or 6h.
+
+# Saying reminders as they fall due.
+say:
+  # How often due reminders are looked for (at most 1h). They are set to
+  # the minute, so half a minute is enough.
+  every: 30s
+  # How long a said reminder may stay unanswered before it is said once
+  # more.
+  again_after: 1h
+  # How far past its time a reminder must be to be said as late, which
+  # happens when the machine was off when it fell due.
+  late_after: 10m
+
+# How far ahead reminders are shown, in days (at most 366).
+ahead:
+  # Every task is told about the reminders of these days; reminders.list
+  # looks this far when the call names no number of days.
+  tasks: 7
+  # /reminders in chat.
+  overview: 30
+
+# The hour (0 to 23) "tomorrow" and a date without a time ring.
+morning_hour: 9
+
+# Characters of a reminder's text, and of its reason: each is a line, not a document.
+text_chars: 300
+
+# The snooze offered as a reply under a reminder said (at least 1m).
+later: 1h

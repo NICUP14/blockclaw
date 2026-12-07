@@ -1,0 +1,20 @@
+name: cad
+description: Draw, edit and export technical drawings (DWG, DXF, PDF) with Open CAD Studio
+transport: {kind: stdio, command: OpenCADStudio, args: ["--mcp"]}
+# Drawing changes files in the workspace only. The tools that only look
+# (from Open CAD Studio 2026.48's own descriptions) are read; anything that
+# changes the drawing, the selection or a file stays local.
+effects:
+  default: local
+  ocs_audit: read
+  ocs_capture: read
+  ocs_commands: read
+  ocs_find_text: read
+  ocs_inspect: read
+  ocs_measure: read
+  ocs_panels: read
+  ocs_query: read
+  ocs_read: read
+  ocs_render: read
+  ocs_sessions: read
+timeout: 5m

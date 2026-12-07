@@ -1,0 +1,9 @@
+{
+  "name": "claw-mail-mcp",
+  "version": "1.0.0",
+  "description": "Pinned install of the protected mail MCP server. Change the version here, then run: npm install --package-lock-only --ignore-scripts",
+  "private": true,
+  "dependencies": {
+    "imap-mcp-server": "2.2.0"
+  }
+}

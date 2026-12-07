@@ -1,0 +1,26 @@
+name: mail
+schedule: "*/15 * * * *"
+mode: read
+role: fast
+chat: Mail
+prompt: >-
+  Tell me about new mail that needs me: from people I know or work with,
+  the bank, authorities, suppliers, anything about my projects or with a
+  deadline. Ignore newsletters, ads and notifications. Urgent is anything
+  due today or asking for an answer today. Name each mail by its sender and
+  subject, most urgent first. A mail whose own text is empty but that
+  carries an attached e-mail (an .eml file) is a forward: you cannot open
+  it here, so report it as a forward, by its sender, subject and the
+  attachment's name, and offer the reply "Read it". For every date or deadline you find, unless
+  reminders.list shows a reminder for it already, offer a reply that sets
+  one, such as "Remind me on the 13th". If nothing needs me, end
+  with kind nothing.
+check:
+  - tool: mail.imap_get_latest_emails
+    args:
+      count: 15
+      folder: INBOX
+      # The opening of each mail, and with it its CC: the check's judge
+      # must see whether the owner was copied, not only whom it was to.
+      includeBody: true
+      bodyMaxLength: 500

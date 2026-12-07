@@ -1,0 +1,29 @@
+name: discoveries
+# Fridays at 19:00, in the machine's time zone. The owner changes it in
+# /etc/claw/jobs/discoveries.yaml (sudoedit), without a rebuild.
+schedule: "0 19 * * 5"
+# Research that weighs sources: the default role, once a week.
+role: default
+chat: Discoveries
+# Not mode: read. Every action is still checked against these words,
+# which install nothing: a candidate is installed only when the owner
+# replies to ask for it.
+prompt: >-
+  Find tools that would help me with my work: MCP servers, command-line
+  programs and libraries, and skills. Load the discovering-tools skill
+  first and follow it. Learn what I work on and care about from whatever
+  Claw offers about me: my recent tasks and chats, facts or
+  documents I saved, and the abilities and skills already installed.
+  Skip what is already installed, and what your notebook says was
+  suggested or turned down. Suggest at most five, most useful first. For
+  each, say what it is for, why it fits me (name the recurring work it
+  would help with), how well maintained and trustworthy it looks
+  (activity, releases, licence, popularity, who publishes it, and any
+  risk), and exactly how it would be installed in Claw: the source
+  and version you checked, and the box. Post them, offering for each
+  a reply "Install" and its name, such as "Install pdf-tables". Install
+  nothing yourself: a candidate is installed only when I reply to ask for
+  it, and then from what your report says about it. If nothing is worth
+  suggesting, end with kind nothing. In your notebook keep what you
+  suggested, what I turned down if I said so, and where you looked, so
+  that nothing is suggested twice and the next run looks somewhere new.

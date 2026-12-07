@@ -1,0 +1,92 @@
+# Claw configuration: /etc/claw/config.yaml
+# Edit as root, then: sudo systemctl restart claw
+# Any key you leave out uses the default shown here, except prices: every
+# model a role names needs its price in this file.
+# `claw doctor` checks this file and names any mistake with its line number.
+
+# --- Models -------------------------------------------------------
+# Claw speaks one API to the model gateway (LiteLLM, a service on this
+# host), which reaches the providers and holds their keys. Models and
+# providers are added in /etc/claw/litellm.yaml, then named in roles.
+providers:
+  litellm:
+    kind: anthropic              # the API format Claw speaks to it: Anthropic Messages
+    base_url: http://127.0.0.1:4000  # where it listens; a provider written without one goes here too
+    key: litellm_key             # name of the gateway's key in systemd-creds, never the key itself
+    # cache_ttl: 5m              # prompt-cache lifetime of the fixed prefix: 5m or 1h; unset, the kind's own (1h for anthropic)
+
+roles:                           # the work decides the role; tasks, jobs and the classifier ask for a role, never a model
+  fast:    [litellm/claude-haiku-5-5]      # helpers, simple tasks from chat, jobs that name it
+  default: [litellm/claude-sonnet-5-5]   # other tasks, workers and jobs
+  smart:   [litellm/claude-opus-5-5]     # hard design, final synthesis
+                                           # several entries = fallbacks, tried in order
+worker_role: default             # role that workers run on (never fast)
+
+effort:                          # how hard each role's model thinks: low, medium, high, xhigh or max
+  fast: low
+  default: medium
+  smart: high
+
+prices:                          # US dollars per million tokens; the budget is computed from these. No default: every model in a role needs one here
+  litellm/claude-haiku-5-5:  {input: 0.10, output: 0.50, cache_read: 0.01}   # prompts up to 100K tokens
+  litellm/claude-sonnet-5-5: {input: 2,    output: 10,   cache_read: 0.10}
+  litellm/claude-opus-5-5:   {input: 4,    output: 20,   cache_read: 0.20}
+
+# --- Budget -------------------------------------------------------
+budget:
+  monthly_usd: 200               # monthly cap, tracked from provider usage
+  warn_at: [75, 90, 100]         # percent of the cap; one warning each. Nothing is cut back automatically.
+
+# --- Limits -------------------------------------------------------
+limits:
+  tasks: 3                       # tasks running at once; the rest wait in a queue
+  workers: 5                     # workers running at once, across all tasks
+  task_tokens: 400000            # per-task token limit, shared with its workers (tune after first runs)
+  task_steps: 80                 # model turns a task may take before it stops and says so
+  task_time: 1h                  # how long a task may run, not counting time spent waiting for you
+
+context:
+  recent_turns_tokens: 30000     # cap on recent turns kept in a task's context
+
+supervisor:
+  probe_every: 1m                # how often each box instance is checked
+  failures: 3                    # this many failed probes within the window...
+  window: 5m                     # ...mark the box degraded
+  needs_you_after: 1h            # degraded this long sends you a "needs you" message
+  tool_timeout: 60s              # default deadline per tool call; a manifest can override it
+
+# --- Boxes --------------------------------------------------------
+shell_box: default               # box where shell commands run unless a task names another
+
+# --- Chat ---------------------------------------------------------
+# One channel: Claw has one owner and talks to them there, digests
+# and "needs you" messages included.
+channels:
+  telegram:
+    token: telegram_bot_token    # name of the secret in systemd-creds
+    owner_ids: [123456789]       # telegram's own key: only these Telegram user ids are accepted; replace with yours
+
+notify:                          # which messages make your phone buzz; a module's own (a job's report, a reminder) are set in its config.yaml
+  result: true
+  failed: true
+  needs_you: true
+
+# --- Base features ------------------------------------------------
+features:                        # every feature is on unless set false here;
+  memory: true                   # an ability with the same name replaces one
+  library: true
+  issues: true
+  system: true
+  reminders: true                # reminders, said in chat when due
+  jobs: true                     # scheduled jobs and watches
+
+# --- Fast model helpers -------------------------------------------
+# Small, cheap jobs the fast role does around tasks. Each has its
+# instructions in /etc/claw/prompts/ (quick.md, result-check.md;
+# a module's in a folder of its name, such as jobs/watch.md).
+assist:
+  quick: true                    # go over every message: remember, set reminders and watches, answer what needs no task
+  check: true                    # check every result against what actually ran
+  role: fast                     # the model role of these helpers, of judging actions and of picking tools
+  max_steps: 3                   # turns the pass over a message may take
+  # tools: [memory.*, reminders.*]  # what the fast model and Undo may run; unset, each built-in module names its own. Outside actions never are

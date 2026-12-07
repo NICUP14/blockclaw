@@ -1,0 +1,127 @@
+# The BlockClaw packages: one description for the .deb (Debian 13 and
+# later; Ubuntu is not supported for now) and the Arch package. `make package`
+# lays the files out with stage.sh in dist/stage (the paths below are
+# from this folder), and stage.sh writes dist/nfpm.yaml: this file with
+# one entry per file of /usr/share/blockclaw added at the end of contents.
+# nfpm, pinned in this folder's go.mod, builds both from that. $VERSION is the release's (the tag
+# without its v), or one git describe makes for a local build.
+#
+# The model gateway is not in it: bootstrap builds it from the pinned,
+# hash-checked tools/deploy/litellm/requirements.txt, as from a checkout.
+name: blockclaw
+arch: amd64
+platform: linux
+version: ${VERSION}
+version_schema: none
+release: 1
+section: admin
+priority: optional
+maintainer: BlockClaw <noreply@example.org>
+description: |-
+  A safe operating system for AI agents.
+  One kernel, claw, runs the agent loop, holds every credential and makes
+  every safety decision; tools run in disposable Incus instances. After
+  installing, run: sudo claw bootstrap
+license: See /usr/share/blockclaw/LICENSE
+
+# What the host runs, under each family's names, and nothing else
+# (bootstrap's checkout list, internal/setup/system.go, adds only Node and
+# npm, for development):
+#   incus                 the boxes; the incus client the kernel runs
+#   systemd (>= 254)      ImportCredential= in claw.service; systemd-creds
+#                         seals the secrets, systemctl and journalctl
+#   apparmor              apparmor_parser loads the profiles; on Debian
+#   apparmor-utils        aa-logprof, which docs/operations.md uses to
+#                         review the profiles (Arch's apparmor has it)
+#   acl                   setfacl/getfacl: the workspace's default ACL
+#   nftables              nft: the offline network's table
+#   python3 (+ venv)      builds and runs the model gateway (Arch: python)
+#   ca-certificates       the kernel's and the gateway's TLS
+#   TPM 2.0 libraries     systemd-creds seals to a TPM only with them
+#                         (Arch: tpm2-tss; Debian: libtss2-esys and
+#                         libtss2-rc, recommended, as their names carry
+#                         their version)
+#   QEMU, its firmware    the boxes that are virtual machines, where KVM
+#   and virtiofsd         is there (Debian's incus depends on QEMU and
+#                         virtiofsd but only recommends OVMF)
+#   dnsmasq               Incus's networks (Debian's incus only
+#                         recommends it)
+# Node and npm run only inside the boxes, which install their own; Go,
+# which blocks/install needs for a block with a server in Go, is the
+# owner's to install (it says so).
+depends:
+  - incus
+  - systemd (>= 254)
+  - apparmor
+  - apparmor-utils
+  - acl
+  - nftables
+  - python3
+  - python3-venv
+  - ca-certificates
+  - qemu-system-x86
+  - ovmf
+  - virtiofsd
+  - dnsmasq-base
+overrides:
+  deb:
+    recommends:
+      - libtss2-esys-3.0.2-0t64
+      - libtss2-rc0t64
+  archlinux:
+    depends:
+      - incus
+      - systemd>=254
+      - apparmor
+      - acl
+      - nftables
+      - python
+      - ca-certificates
+      - tpm2-tss
+      - qemu-base
+      - edk2-ovmf
+      - virtiofsd
+      - dnsmasq
+
+scripts:
+  postinstall: ./scripts/postinstall.sh
+  preremove: ./scripts/preremove.sh
+  postremove: ./scripts/postremove.sh
+archlinux:
+  pkgbase: blockclaw
+  packager: BlockClaw <noreply@example.org>
+  scripts:
+    postupgrade: ./scripts/postinstall.sh
+
+contents:
+  - src: ../../dist/stage/usr/bin/claw
+    dst: /usr/bin/claw
+    file_info: {mode: 0755}
+  - src: ../../dist/stage/usr/lib/systemd/system/claw.service
+    dst: /usr/lib/systemd/system/claw.service
+    file_info: {mode: 0644}
+  - src: ../../dist/stage/usr/lib/systemd/system/claw-litellm.service
+    dst: /usr/lib/systemd/system/claw-litellm.service
+    file_info: {mode: 0644}
+  - src: ../../dist/stage/usr/lib/systemd/system/claw-offline-net.service
+    dst: /usr/lib/systemd/system/claw-offline-net.service
+    file_info: {mode: 0644}
+  # The owner switches a profile from complain to enforce where it is
+  # installed: a configuration file, which an upgrade never overwrites
+  # once changed (dpkg asks; pacman writes .pacnew beside it).
+  - src: ../../dist/stage/etc/apparmor.d/claw
+    dst: /etc/apparmor.d/claw
+    type: config|noreplace
+    file_info: {mode: 0644}
+  - src: ../../dist/stage/etc/apparmor.d/claw-litellm
+    dst: /etc/apparmor.d/claw-litellm
+    type: config|noreplace
+    file_info: {mode: 0644}
+  # blocks/install and blocks/uninstall keep their logs beside the files,
+  # in logs/ (tools/log.sh); here that is a folder of its own.
+  - src: /var/log/blockclaw
+    dst: /usr/share/blockclaw/logs
+    type: symlink
+  # The files of /usr/share/blockclaw follow, one entry each, written by
+  # stage.sh: as a tree, nfpm gives its folders a mode in the Arch
+  # package that pacman reads as different from the one on disk.

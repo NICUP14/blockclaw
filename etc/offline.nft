@@ -1,0 +1,27 @@
+# /etc/claw/offline.nft, loaded by claw-offline-net.service.
+#
+# The bridge claw-offline connects boxes that need no outside
+# access. This table drops every packet that would be routed to or from
+# it, and of what instances there send to the host itself it lets through
+# only a request for an address (DHCP) and the answers to connections the
+# host opened. The host can still reach the instances, which is how the
+# kernel talks to their tools; an instance cannot ask the host to look a
+# name up for it, which would carry data out in the question.
+
+table inet claw
+delete table inet claw
+
+table inet claw {
+    chain forward {
+        type filter hook forward priority -10; policy accept;
+        iifname "claw-offline" counter drop
+        oifname "claw-offline" counter drop
+    }
+
+    chain input {
+        type filter hook input priority -10; policy accept;
+        iifname "claw-offline" ct state established,related accept
+        iifname "claw-offline" udp sport 68 udp dport 67 accept
+        iifname "claw-offline" counter drop
+    }
+}

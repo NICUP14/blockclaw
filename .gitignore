@@ -1,0 +1,15 @@
+# Build output
+/bin/
+
+# Local development state (see docs/development.md)
+/.dev/
+
+# Node modules of a block's server are installed by blocks/install, not kept here
+/blocks/*/node_modules/
+__pycache__/
+
+# What the host scripts printed (tools/log.sh); the owner's, never committed
+/logs/
+
+# Packages built by make package
+/dist/

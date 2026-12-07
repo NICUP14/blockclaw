@@ -1,0 +1,128 @@
+#cloud-config
+#
+# blockclaw.yaml: sets up BlockClaw on a fresh VPS from a release's
+# package, on its first boot. Paste it as the server's "user data"
+# (cloud-init) when you create it. Written for Debian 13 (tested with
+# the Debian 13 cloud image); the same script handles Arch-based images
+# that run cloud-init (docs/install.md says what was tested).
+#
+# Set the two values in the first entry below, and nothing else:
+#   BLOCKCLAW_VERSION   the release to install, such as 0.1.0 (its tag
+#                       without the v)
+#   BLOCKCLAW_RELEASES  where the release's files are. On GitHub that is
+#                       https://github.com/<owner>/blockclaw/releases/download.
+#                       While the repository is private, its release
+#                       files cannot be fetched without a token, and a
+#                       token never goes in this file: serve the two files
+#                       from a place of your own instead (any HTTPS address
+#                       that holds v<version>/<package> and
+#                       v<version>/SHA256SUMS).
+#
+# On the first boot it installs curl and ca-certificates, downloads the
+# release's package for this distribution and its SHA256SUMS, refuses to
+# go on unless the package's checksum matches, installs the package with
+# the distribution's package manager (which brings the dependencies from
+# the distribution), and runs `claw bootstrap`. What it did and what to do
+# next is in /etc/motd (shown at login) and in
+# /var/log/cloud-init-output.log.
+#
+# NEVER put a secret here: no API key, bot token, password or SSH key.
+# This file is handed to the provider and stays readable on the server
+# (/var/lib/cloud). Secrets are set on the server, after you log in, with
+# `sudo claw secret set <name> --target <target>`; never in this file, and
+# never in a provider's web form. Your SSH key is the provider's own
+# setting, not this file's.
+
+write_files:
+  # ---- Set these: the release to install, and where it is --------------
+  - path: /run/blockclaw-first-boot/release
+    permissions: "0644"
+    content: |
+      BLOCKCLAW_VERSION=X.Y.Z
+      BLOCKCLAW_RELEASES=https://github.com/OWNER/blockclaw/releases/download
+  # ---- Nothing to change below this line --------------------------------
+  - path: /run/blockclaw-first-boot/install
+    permissions: "0700"
+    content: |
+      #!/bin/sh
+      # Installs the release named in ./release, checked against its
+      # SHA256SUMS, and sets BlockClaw up. Run once, by cloud-init, as root.
+      set -eu
+      here=/run/blockclaw-first-boot
+      . "$here/release"
+      motd=/etc/motd
+
+      # say <line>: to the cloud-init log and to the login message.
+      say() { echo "blockclaw: $*"; echo "$*" >>"$motd"; }
+      stop() {
+          say "BlockClaw was NOT installed: $*"
+          say "The full log: /var/log/cloud-init-output.log"
+          exit 1
+      }
+
+      printf '\n== BlockClaw, set up on the first boot ==\n' >>"$motd"
+      echo "$BLOCKCLAW_VERSION" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' ||
+          stop "BLOCKCLAW_VERSION is \"$BLOCKCLAW_VERSION\", not a release such as 0.1.0; set it at the top of the cloud-init file"
+      case "$BLOCKCLAW_RELEASES" in
+      https://*/OWNER/* | "") stop "BLOCKCLAW_RELEASES still names no owner; set it at the top of the cloud-init file" ;;
+      esac
+
+      . /etc/os-release
+      case " $ID ${ID_LIKE:-} " in
+      *" debian "*)
+          package="blockclaw_${BLOCKCLAW_VERSION}-1_amd64.deb"
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install --yes -q curl ca-certificates
+          ;;
+      *" arch "*)
+          package="blockclaw-${BLOCKCLAW_VERSION}-1-x86_64.pkg.tar.zst"
+          pacman -Syu --noconfirm --needed curl ca-certificates
+          ;;
+      *) stop "${PRETTY_NAME:-this distribution} is not one BlockClaw supports: Debian 13 and later, or Arch-based" ;;
+      esac
+
+      download="$here/download"
+      mkdir -p "$download"
+      url="${BLOCKCLAW_RELEASES%/}/v${BLOCKCLAW_VERSION}"
+      for file in "$package" SHA256SUMS; do
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 5 \
+              --output "$download/$file" "$url/$file" ||
+              stop "could not download $url/$file"
+      done
+      # Exactly the package's line of SHA256SUMS, checked strictly.
+      line=$(awk -v file="$package" '$2 == file || $2 == "*" file' "$download/SHA256SUMS")
+      [ "$(printf '%s\n' "$line" | grep -c .)" = 1 ] ||
+          stop "SHA256SUMS of v$BLOCKCLAW_VERSION has no single line for $package"
+      (cd "$download" && printf '%s\n' "$line" | sha256sum --check --strict) ||
+          stop "the checksum of $package does not match its SHA256SUMS: it was changed or damaged on the way"
+      say "Checked $package against SHA256SUMS of v$BLOCKCLAW_VERSION."
+
+      case "$package" in
+      *.deb) DEBIAN_FRONTEND=noninteractive apt-get install --yes -q "$download/$package" ;;
+      *) pacman -U --noconfirm "$download/$package" ;;
+      esac || stop "the package manager could not install $package"
+      say "Installed BlockClaw $(claw version 2>&1)."
+
+      if claw bootstrap; then
+          say "sudo claw bootstrap: done."
+      else
+          say "sudo claw bootstrap reported a FAIL (in /var/log/cloud-init-output.log); fix it, then run: sudo claw bootstrap"
+      fi
+      cat >>"$motd" <<'NEXT'
+
+      Next (docs/install.md in /usr/share/blockclaw/docs):
+        1. Your secrets, here on the server, one at a time; never in cloud-init
+           or a provider's form:
+             sudo claw secret set <name> --target <target>
+           sudo claw doctor lists the ones it needs; claw secret help, the targets.
+        2. Your Telegram account's numeric id under owner_ids in
+           /etc/claw/config.yaml: sudoedit /etc/claw/config.yaml
+        3. Start it: sudo systemctl start claw
+        4. Blocks: sudo claw install (lists them), then sudo claw install <name>
+        5. Message Claw: "What can you do?"
+      NEXT
+      echo "blockclaw: done; the next steps are in /etc/motd"
+
+# Run with sh: /run is mounted noexec, and the files stay off the disk.
+runcmd:
+  - [sh, /run/blockclaw-first-boot/install]
