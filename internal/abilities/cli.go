@@ -68,7 +68,7 @@ func (s *Service) usageText(ctx context.Context, box, command string) string {
 	if strings.TrimSpace(text) == "" {
 		text = string(output.Stderr)
 	}
-	return textutil.OneLine(text, maxHelpChars)
+	return textutil.Flatten(text)
 }
 
 // runCLI runs one program with an argument list. No shell is involved, so

@@ -309,8 +309,9 @@ func TestAWatchFindingNeverBecomesTheOwnersWords(t *testing.T) {
 }
 
 // A question a task waits on is what a typed "yes" answers, even after a
-// reminder offered its own replies in the chat: the yes is recognised,
-// and covers what the question asked.
+// reminder offered its own replies in the chat: the yes is recorded
+// against what the question asked, in place of a message of theirs, and
+// never beside the reminder's replies.
 func TestATypedYesAnswersTheWaitingQuestionNotALaterReminder(t *testing.T) {
 	w := newWorld(t)
 	w.brain.agent = func(request provider.Request) provider.Response {
@@ -331,8 +332,9 @@ func TestATypedYesAnswersTheWaitingQuestionNotALaterReminder(t *testing.T) {
 	tasks, _ := w.kernel.core.TasksSince(time.Time{}, 1)
 	lines, _ := w.kernel.core.IntentLines(tasks[0].ID)
 	if !slices.ContainsFunc(lines, func(line store.IntentLine) bool {
-		return line.Kind == store.IntentApproval && line.Text == "yes" && strings.HasPrefix(line.Answers, "Everything the question asks\n(asked in: Send the quote to Ana now?")
+		return line.Kind == store.IntentApproval && line.Text == "Suggested replies: Yes · No\nThe owner wrote: yes" &&
+			strings.HasPrefix(line.Answers, "Everything the question asks\n(asked in: Send the quote to Ana now?")
 	}) {
-		t.Errorf("intent lines = %+v, want the yes as an approval of the question", lines)
+		t.Errorf("intent lines = %+v, want the yes, with the question's replies and not the reminder's, as an approval of the question", lines)
 	}
 }

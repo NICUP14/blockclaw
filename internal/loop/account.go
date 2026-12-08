@@ -71,15 +71,13 @@ var coreTools = map[string]bool{toolLoadSkill: true, toolReport: true, toolSpawn
 
 // ranCalls lists the calls of a task that ran and worked, oldest first:
 // those its module made for it before it started (a job's check), then
-// its own from the audit log, of its last tasks.result_calls (the
-// kernel's settings). An error means the log could not be read: what ran
+// every one of its own from the audit log. An error means the log could not be read: what ran
 // is then unknown, never "nothing".
 func (s *taskState) ranCalls() ([]store.Call, error) {
 	if s.engine.Audit == nil {
 		return nil, nil
 	}
-	calls, err := s.engine.Audit.Calls(store.CallFilter{TaskID: s.task.ID, Verdict: store.VerdictAllow,
-		Limit: s.engine.settings().Tasks.ResultCalls})
+	calls, err := s.engine.Audit.Calls(store.CallFilter{TaskID: s.task.ID, Verdict: store.VerdictAllow})
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +200,7 @@ func (a *agent) review(ctx context.Context, outcome *ending) ([]provider.Block, 
 	}
 	var ran []string
 	for _, call := range calls {
-		ran = append(ran, call.Tool+": "+textutil.Clip(call.Args, 200))
+		ran = append(ran, call.Tool+": "+call.Args)
 	}
 	verdict, err := e.Checker.CheckResult(guard.WithOrigin(ctx, a.origin), assist.ResultInput{
 		Request: strings.Join(a.origin.Intent, "\n"), Result: outcome.Text, Ran: ran, Changes: unchecked,
@@ -212,7 +210,7 @@ func (a *agent) review(ctx context.Context, outcome *ending) ([]provider.Block, 
 	}
 	if err != nil {
 		e.Logger.Warn("the result could not be checked; it is delivered unchecked", "task", state.task.ID, "error", err)
-		outcome.Unchecked = "the result check failed (" + textutil.FirstLine(err.Error(), 160) + ")"
+		outcome.Unchecked = "the result check failed (" + textutil.FirstLine(err.Error(), 0) + ")"
 		return nil, nil
 	}
 

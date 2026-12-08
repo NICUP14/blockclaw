@@ -22,6 +22,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
@@ -201,7 +202,7 @@ func (m *Memory) organise(ctx context.Context, names []string, tidy bool, questi
 		}
 		var plan organisePlan
 		if err := m.host.Ask(ctx, organisePurpose, provider.Question{
-			Instructions: m.host.Prompt(organisePrompt), Input: q.input, Schema: planSchema, MaxTokens: m.limits().Organise.AnswerTokens,
+			Instructions: m.host.Prompt(organisePrompt), Input: q.input, Schema: planSchema,
 		}, &plan); err != nil {
 			return done, err
 		}
@@ -239,15 +240,13 @@ func (m *Memory) prepare(names []string, tidy, atLeastOne bool) ([]*question, er
 	}
 	today := m.now().Format("2006-01-02")
 
-	limits := m.limits().Organise
+	// One question holds the entries whose JSON fits the input guard;
+	// what does not waits for the next.
+	most := m.host.InputBytes()
 	var index []topicSummary
-	indexChars := 0
 	indexFromContent := ""
 	for _, t := range all {
 		summary := topicSummary{Name: t.name, Title: t.displayTitle(), Description: t.displayDescription(), Entries: t.count()}
-		if indexChars += len(summary.Title) + len(summary.Description) + len(t.name) + 40; indexChars > limits.IndexChars {
-			break
-		}
 		index = append(index, summary)
 		if _, stamp, ok := splitStamp(t.description); ok && stamp.fromContent() && indexFromContent == "" {
 			indexFromContent = stamp.Source
@@ -263,17 +262,17 @@ func (m *Memory) prepare(names []string, tidy, atLeastOne bool) ([]*question, er
 
 	var asked []*question
 	var current *question
-	shown := 0
+	entriesShown := 0 // bytes of the entries the current question shows, as JSON
 	next := 1
 	start := func() {
 		current = &question{input: organiseInput{Tidy: tidy, Today: today, Index: index}, refs: map[string]ref{},
 			clean: indexFromContent == "", contentSource: indexFromContent}
 		asked = append(asked, current)
-		shown = 0
+		entriesShown = 0
 	}
 	for _, t := range chosen {
-		size := topicSize(t)
-		if current == nil || (shown > 0 && shown+size > limits.ShownChars) {
+		size := topicSize(t, next)
+		if current == nil || (entriesShown > 0 && entriesShown+size > most) {
 			start()
 		}
 		view := shownTopic{Topic: t.name, Title: t.displayTitle(), Description: t.displayDescription(), Fixed: isFixed(t.name)}
@@ -283,22 +282,20 @@ func (m *Memory) prepare(names []string, tidy, atLeastOne bool) ([]*question, er
 		for _, s := range t.ordered() {
 			section := shownSection{Heading: s.heading}
 			for _, entry := range s.entries {
-				if shown += len(entry) + 60; shown > limits.ShownChars && len(current.refs) > 0 {
+				id := fmt.Sprintf("e%d", next)
+				shown := shownAs(entry, id)
+				size := jsonSize(shown)
+				if entriesShown+size > most && len(current.refs) > 0 {
 					view.Partial = true
 					continue
 				}
-				plain, stamp, stamped := splitStamp(entry)
-				id := fmt.Sprintf("e%d", next)
+				entriesShown += size
 				next++
 				current.refs[id] = ref{topic: t.name, section: s.heading, entry: entry}
-				shownEntry := shownEntry{ID: id, Text: plain, Kind: KindFact, Source: trustName(trustOf(entry))}
-				if stamped {
-					shownEntry.Kind, shownEntry.Date = stamp.Kind, stamp.Date
-					if stamp.fromContent() {
-						current.sawContent(stamp.Source)
-					}
+				if _, stamp, stamped := splitStamp(entry); stamped && stamp.fromContent() {
+					current.sawContent(stamp.Source)
 				}
-				section.Entries = append(section.Entries, shownEntry)
+				section.Entries = append(section.Entries, shown)
 			}
 			if len(section.Entries) > 0 {
 				view.Sections = append(view.Sections, section)
@@ -319,11 +316,50 @@ func (q *question) sawContent(source string) {
 	}
 }
 
-func topicSize(t *topic) int {
+// shownAs is an entry as a question shows it, under id.
+func shownAs(entry, id string) shownEntry {
+	plain, stamp, stamped := splitStamp(entry)
+	shown := shownEntry{ID: id, Text: plain, Kind: KindFact, Source: trustName(trustOf(entry))}
+	if stamped {
+		shown.Kind, shown.Date = stamp.Kind, stamp.Date
+	}
+	return shown
+}
+
+// jsonSize is how many bytes v takes in a question, as JSON.
+func jsonSize(v any) int {
+	data, _ := json.Marshal(v)
+	return len(data)
+}
+
+// newestThatFit returns the newest of items, oldest first, that together
+// take at most most bytes in a question as a JSON list: the input guard
+// on what earlier records a question shows. Each is shown whole.
+func newestThatFit[T any](items []T, most int) []T {
+	size := len("[]")
+	first := len(items)
+	for i := len(items) - 1; i >= 0; i-- {
+		needed := jsonSize(items[i])
+		if first < len(items) {
+			needed += len(",")
+		}
+		if size+needed > most {
+			break
+		}
+		size += needed
+		first = i
+	}
+	return items[first:]
+}
+
+// topicSize is how many bytes a topic's entries take as a question shows
+// them, numbered from next.
+func topicSize(t *topic, next int) int {
 	size := 0
 	for _, s := range t.sections {
 		for _, entry := range s.entries {
-			size += len(entry) + 60
+			size += jsonSize(shownAs(entry, fmt.Sprintf("e%d", next)))
+			next++
 		}
 	}
 	return size
@@ -402,7 +438,7 @@ func (m *Memory) apply(q *question, plan organisePlan, tidy bool) (organised, er
 	for _, pt := range plan.Topics {
 		name := topicName(pt.Topic)
 		if name == "" {
-			refuse(fmt.Sprintf("%q is not a topic name", textutil.Clip(pt.Topic, 60)))
+			refuse(fmt.Sprintf("%q is not a topic name", pt.Topic))
 			continue
 		}
 		dest, err := load(name)

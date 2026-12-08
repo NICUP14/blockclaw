@@ -143,16 +143,15 @@ func (j *Jobs) listRuns(raw json.RawMessage) (contract.Result, error) {
 	if runs == nil {
 		return result, nil
 	}
-	limits := j.limits().Runs
-	window := limits.Window
+	// Every run, unless the call names a period or a number.
+	var since time.Time
 	if args.SinceHours != nil {
-		window = time.Duration(*args.SinceHours * float64(time.Hour))
+		since = j.host.Now().Add(-time.Duration(*args.SinceHours * float64(time.Hour)))
 	}
-	limit := limits.Default
+	limit := len(runs)
 	if args.Limit > 0 {
-		limit = min(args.Limit, limits.Most)
+		limit = args.Limit
 	}
-	since := j.host.Now().Add(-window)
 	location := j.host.Now().Location()
 	var lines []string
 	for i := len(runs) - 1; i >= 0 && len(lines) < limit; i-- {

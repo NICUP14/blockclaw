@@ -765,7 +765,7 @@ func TestALongContextIsReplacedByASummary(t *testing.T) {
 	// left out; the task, the owner's own, was heard when it ended.
 	if len(compacted) != 1 || !strings.HasPrefix(compacted[0], "task 1: ") ||
 		!strings.Contains(compacted[0], "tool call joinery {\"action\":\"joinery.read\"") || !strings.Contains(compacted[0], "measurement data") ||
-		strings.Contains(compacted[0], "# The owner's message") || len(compacted[0]) > config.KernelDefaults().Tasks.CompactionMemoryChars+100 {
+		strings.Contains(compacted[0], "# The owner's message") {
 		t.Errorf("handed over before compaction: %.300q", compacted)
 	}
 	if len(ended) != 1 || ended[0] != "/ false false" {
@@ -1036,12 +1036,12 @@ func TestAnAnswerCutOffAtTheOutputLimitRunsNothingAndTheTaskGoesOn(t *testing.T)
 	}
 }
 
-// The kernel's settings reach the loop: how many lines a read returns
-// when the call names none, how many entries a listing shows, how many
-// cut-off answers in a row a task survives.
-func TestTheKernelSettingsReachTheFilesToolAndTheCutOffs(t *testing.T) {
+// A read that names no number of lines returns the whole file, and a
+// listing every entry; the kernel's settings say how many cut-off answers
+// in a row a task survives.
+func TestAReadAndAListingAreWholeAndTheCutOffsAreTheSettings(t *testing.T) {
 	f := newFixture(t)
-	f.settings.Tools.ReadLines, f.settings.Tools.ListEntries, f.settings.Tasks.CutOffs = 2, 1, 1
+	f.settings.Tasks.CutOffs = 1
 	folder := filepath.Join(f.layout.Workspace(), "notes")
 	os.MkdirAll(folder, 0o755)
 	os.WriteFile(filepath.Join(folder, "a.txt"), []byte("one\ntwo\nthree\nfour\n"), 0o644)
@@ -1059,8 +1059,9 @@ func TestTheKernelSettingsReachTheFilesToolAndTheCutOffs(t *testing.T) {
 	}
 	f.start()
 	f.run("read the notes")
-	if len(results) < 2 || !strings.Contains(results[0], "(lines 1-2 of 4)") || !strings.Contains(results[1], "… and 1 more") {
-		t.Errorf("results = %q, want 2 lines read and 1 entry listed", results)
+	if len(results) < 2 || !strings.Contains(results[0], "(lines 1-4 of 4)\none\ntwo\nthree\nfour") ||
+		!strings.Contains(results[1], "a.txt") || !strings.Contains(results[1], "b.txt") {
+		t.Errorf("results = %q, want the whole file read and both entries listed", results)
 	}
 
 	asked := 0
@@ -1184,26 +1185,33 @@ func TestReadingAHugeFileReturnsOnlyTheLinesAskedFor(t *testing.T) {
 		fmt.Fprintf(file, "line %d\n", i)
 	}
 	file.Close()
-	tools := config.KernelDefaults().Tools
-	maxReadBytes := tools.ReadKB << 10
-	result := readFile(path, 50_000, 2, tools)
+	maxReadBytes := 256 << 10
+	result := readFile(path, 50_000, 2, maxReadBytes)
 	if result.IsError || result.Text() != path+" (lines 50000-50001 of 100000)\nline 50000\nline 50001" {
 		t.Errorf("read = %q", result.Text())
 	}
-	if result := readFile(path, 200_000, 1, tools); !result.IsError || !strings.Contains(result.Text(), "has only 100000 lines") {
+	if result := readFile(path, 200_000, 1, maxReadBytes); !result.IsError || !strings.Contains(result.Text(), "has only 100000 lines") {
 		t.Errorf("read past the end = %q", result.Text())
 	}
 
-	// One line longer than a read may return is cut, not read whole.
+	// One line longer than a read may return stops, not read whole.
 	long := filepath.Join(dir, "long.txt")
 	os.WriteFile(long, []byte(strings.Repeat("x", 3*maxReadBytes)), 0o644)
-	if text := readFile(long, 1, 1, tools).Text(); len(text) > maxReadBytes+200 || !strings.Contains(text, "read fewer lines at a time") {
+	if text := readFile(long, 1, 1, maxReadBytes).Text(); len(text) > maxReadBytes || !strings.Contains(text, "Stopped in line 1") {
 		t.Errorf("a long line came back as %d bytes", len(text))
+	}
+
+	// A file just under the guard, whose header takes the read over it,
+	// gives up lines rather than going over.
+	near := filepath.Join(dir, "near.txt")
+	os.WriteFile(near, []byte(strings.Repeat("y", maxReadBytes-20)+"\nlast line\n"), 0o644)
+	if text := readFile(near, 1, 0, maxReadBytes).Text(); len(text) > maxReadBytes || !strings.Contains(text, "Stopped in line 1") {
+		t.Errorf("a read just under the guard came back as %d bytes: …%q", len(text), text[max(0, len(text)-120):])
 	}
 
 	binary := filepath.Join(dir, "data.bin")
 	os.WriteFile(binary, []byte{0x89, 'P', 'N', 'G', 0, 1, 2}, 0o644)
-	if text := readFile(binary, 1, 10, tools).Text(); !strings.Contains(text, "is a binary file") {
+	if text := readFile(binary, 1, 10, maxReadBytes).Text(); !strings.Contains(text, "is a binary file") {
 		t.Errorf("binary read = %q", text)
 	}
 }
@@ -1391,8 +1399,25 @@ func TestTheFilesToolOnlyReadsAModulesFolderAndTheStates(t *testing.T) {
 // approved exactly it.
 func approvedShell(origin guard.Origin, action guard.Action) bool {
 	return slices.ContainsFunc(origin.Approvals, func(approval guard.Approval) bool {
-		return approval.Covers.Call != "" && approval.Covers.Covers(action.Tool, action.Quoted)
+		return approval.Covers.Call != "" && approval.Covers.Covers(action.Tool, action.Quoted) && replyApproves(approval)
 	})
+}
+
+// replyApproves stands in for the classifier reading the owner's reply to
+// an item: a yes in their words or language, or All, approves every item;
+// numbers approve the requests they name. Anything else approves none.
+func replyApproves(approval guard.Approval) bool {
+	reply := strings.ToLower(strings.TrimSpace(guard.OwnersPart(approval.Reply)))
+	for _, yes := range []string{"yes", "da", "ok", "sure", "all", "go ahead"} {
+		if reply == yes || strings.HasPrefix(reply, yes+" ") || strings.HasPrefix(reply, yes+",") || strings.HasPrefix(reply, yes+"!") {
+			return true
+		}
+	}
+	if number, found := strings.CutPrefix(approval.Asked, "Request "); found {
+		number, _, _ = strings.Cut(number, ":")
+		return slices.Contains(strings.FieldsFunc(reply, func(r rune) bool { return r == ' ' || r == ',' }), number)
+	}
+	return false
 }
 
 // approvedPlan lets a shell command through when the owner approved
@@ -1408,7 +1433,7 @@ func approvedPlan(origin guard.Origin, action guard.Action) bool {
 	return slices.ContainsFunc(origin.Approvals, func(approval guard.Approval) bool {
 		plan, found := strings.CutPrefix(approval.Asked, "The plan: ")
 		plan, _, _ = strings.Cut(plan, "\n(asked in: ")
-		return found && strings.Contains(plan, target) && approval.Covers.Covers(action.Tool, action.Quoted)
+		return found && strings.Contains(plan, target) && approval.Covers.Covers(action.Tool, action.Quoted) && replyApproves(approval)
 	})
 }
 
@@ -1419,9 +1444,10 @@ const (
 
 // A blocked action does not end the task: the agent states its plan, and
 // Claw asks the owner once about it, the message and the question
-// first, the details below a rule. A yes approves the plan: the blocked
-// call goes through, and so does the plan's next step without a question.
-// An action outside the plan is asked about again, saying what is new.
+// first, the details below a rule. A yes, read by the classifier,
+// approves the plan: the blocked call goes through, and so does the plan's
+// next step without a question. An action outside the plan is asked about
+// again, saying what is new.
 func TestABlockIsAskedAboutAsThePlanAndAYesCoversThePlansSteps(t *testing.T) {
 	f := newFixture(t)
 	f.judge.decide = approvedPlan
@@ -1434,13 +1460,13 @@ func TestABlockIsAskedAboutAsThePlanAndAYesCoversThePlansSteps(t *testing.T) {
 			return use(toolReport, planThree)
 		case strings.Contains(last, "was not allowed"):
 			return use(toolReport, planOneTwo)
-		case strings.Contains(last, "The owner approved: your plan"):
+		case strings.HasPrefix(last, "The owner answered: yes\n"):
 			return use(toolShell, shellOne)
 		case strings.Contains(last, "ran rm old/one"):
 			return use(toolShell, shellTwo)
 		case strings.Contains(last, "ran rm old/two"):
 			return use(toolShell, `{"cmd":"rm old/three"}`)
-		case strings.Contains(last, "The owner said no. Nothing asked about was done."):
+		case strings.HasPrefix(last, "The owner answered: no\n"):
 			return say("Removed old/one and old/two; old/three was not allowed.")
 		}
 		return say("unexpected turn: " + last)
@@ -1467,9 +1493,9 @@ func TestABlockIsAskedAboutAsThePlanAndAYesCoversThePlansSteps(t *testing.T) {
 	f.await(task.ID, store.TaskWaiting)
 	second := f.lastPost().Text
 	for _, want := range []string{
-		"Claw wants to change the plan you approved: Also remove old/three, which I found after the others.\nReply yes",
+		"Claw wants to change the plan you answered about: Also remove old/three, which I found after the others.\nReply yes",
 		"1. shell {\"box\":\"default\",\"cmd\":\"rm old/three\"}",
-		"The plan you approved before:\nRemove the two folders left over from the old build.",
+		"The plan you answered about before:\nRemove the two folders left over from the old build.",
 	} {
 		if !strings.Contains(second, want) {
 			t.Errorf("second question %q lacks %q", second, want)
@@ -1490,8 +1516,14 @@ func TestABlockIsAskedAboutAsThePlanAndAYesCoversThePlansSteps(t *testing.T) {
 			"\n(asked in: Claw's plan: Remove the two folders left over from the old build.)",
 		`The call: shell {"box":"default","cmd":"rm old/one"}` + "\n(asked in: Claw's plan: Remove the two folders left over from the old build.)",
 	}
-	if shown := asked(f.ownerWords(task.ID).Approvals); !slices.Equal(shown, approved) {
-		t.Errorf("approved %q, want %q: the changed plan was not approved", shown, approved)
+	var yes []guard.Approval
+	for _, approval := range f.ownerWords(task.ID).Approvals {
+		if approval.Reply == "yes" {
+			yes = append(yes, approval)
+		}
+	}
+	if shown := asked(yes); !slices.Equal(shown, approved) {
+		t.Errorf("the yes was recorded against %q, want %q: the changed plan got the no", shown, approved)
 	}
 }
 
@@ -1505,7 +1537,7 @@ func TestACallMadeAgainWithoutAPlanIsAskedAboutOnItsOwn(t *testing.T) {
 		case call.turns() == 0:
 			return use(toolReport, `{"kind":"plan","text":"Tidy up."}`)
 		case strings.Contains(last, "No blocked call waits for a plan"), strings.Contains(last, "was not allowed"),
-			strings.Contains(last, "The owner approved: shell"):
+			strings.HasPrefix(last, "The owner answered: yes\n"):
 			return use(toolShell, shellOne)
 		}
 		return say("Removed old/one.")
@@ -1555,9 +1587,9 @@ func TestABlockedActionWithNoReplyEndsTheTaskWithoutIt(t *testing.T) {
 	}
 }
 
-// After the owner's no about a plan, or no answer, the same call made
-// again is refused at once for the rest of the run: the owner is not
-// asked again, and nothing blocked runs.
+// After the owner's no about a plan, which the classifier reads, or no
+// answer, the same call made again is refused at once for the rest of the
+// run: the owner is not asked again, and nothing blocked runs.
 func TestACallTheOwnerSaidNoOrNothingToIsRefusedAtOnceAfter(t *testing.T) {
 	for name, answer := range map[string]string{"no": "no", "no answer": ""} {
 		t.Run(name, func(t *testing.T) {
@@ -1572,7 +1604,7 @@ func TestACallTheOwnerSaidNoOrNothingToIsRefusedAtOnceAfter(t *testing.T) {
 				switch last := call.last(); {
 				case call.turns() == 0:
 					return use(toolShell, shellOne)
-				case strings.Contains(last, "Nothing asked about was done"):
+				case strings.Contains(last, "Nothing asked about was done"), strings.HasPrefix(last, "The owner answered: "):
 					return use(toolShell, shellOne)
 				case strings.Contains(last, "was not allowed"):
 					return use(toolReport, `{"kind":"plan","text":"Remove old/one."}`)
@@ -1897,9 +1929,11 @@ func TestAYesWithItsContextIsStillAYes(t *testing.T) {
 	}
 	f.await(task.ID, store.TaskDone)
 	owner := f.ownerWords(task.ID)
-	want := []guard.Approval{{Asked: "Everything the question asks\n(asked in: Want me to send the offer to Ana?)", Reply: "yes", Covers: guard.Cover{Any: true}}}
+	// The reply keeps the replies Claw suggested, so the classifier reads
+	// a pressed one as picked, not as the owner's own words.
+	want := []guard.Approval{{Asked: "Everything the question asks\n(asked in: Want me to send the offer to Ana?)", Reply: words, Covers: guard.Cover{Any: true}}}
 	if !reflect.DeepEqual(owner.Approvals, want) || slices.Contains(owner.Intent, words) {
-		t.Errorf("owner's words = %+v, want the yes as an approval of the question and no message besides", owner)
+		t.Errorf("owner's words = %+v, want the reply recorded against the question alone", owner)
 	}
 }
 
@@ -2092,5 +2126,115 @@ func TestTheChatLogParagraphIsAskedForWithTheWordsOfItsFile(t *testing.T) {
 				t.Errorf("task %s, summary %q, want %q", task.Status, task.Summary, want)
 			}
 		})
+	}
+}
+
+// A tool result goes to the model whole; only one that would not fit in
+// what is left of the model's context is saved whole to the task's
+// results folder, with as much of its beginning as fits.
+func TestAResultIsWholeUnlessItDoesNotFitTheContextLeft(t *testing.T) {
+	f := newFixture(t)
+	f.config.Models = map[string]config.Model{}
+	for _, models := range f.config.Roles {
+		for _, model := range models {
+			f.config.Models[model] = config.Model{Context: 20_000, Output: 8_000} // 12000 tokens for the request
+		}
+	}
+	long := strings.Repeat("a line of the log\n", 1000)   // ~4500 tokens: fits
+	huge := strings.Repeat("a line of the log\n", 10_000) // ~45000 tokens: does not
+	f.abilities.call = func(_ context.Context, tool string, _ json.RawMessage) contract.Result {
+		if tool == "joinery.huge" {
+			return contract.TextResult(huge)
+		}
+		return contract.TextResult(long)
+	}
+	var seen []string
+	f.model.answer = func(call modelCall) (provider.Response, error) {
+		switch call.turns() {
+		case 0:
+			return use("joinery", `{"action":"joinery.long","arguments":{}}`)
+		case 2:
+			seen = append(seen, call.last())
+			return use("joinery", `{"action":"joinery.huge","arguments":{}}`)
+		case 4:
+			seen = append(seen, call.last())
+		}
+		return say("read")
+	}
+	f.start()
+	task := f.run("read the logs")
+
+	if len(seen) != 2 {
+		t.Fatalf("the model saw %d results", len(seen))
+	}
+	if seen[0] != long {
+		t.Errorf("a result that fits came %d characters of %d", len(seen[0]), len(long))
+	}
+	if !strings.Contains(seen[1], "too big to read at once") || provider.EstimateTokens([]provider.Block{provider.Text(seen[1])}) > 12_000 {
+		t.Fatalf("a result that does not fit came %d characters: …%s", len(seen[1]), seen[1][max(0, len(seen[1])-300):])
+	}
+	files, _ := filepath.Glob(filepath.Join(f.layout.TaskDir(task.ID), "results", "result-*.txt"))
+	if len(files) != 1 {
+		t.Fatalf("%d files saved, want 1", len(files))
+	}
+	if saved, _ := os.ReadFile(files[0]); string(saved) != huge {
+		t.Error("the saved file is not the whole result")
+	}
+}
+
+// A compaction hands the modules every part of the turns whole, a large
+// tool result too: how much of them a module reads is its own business.
+func TestACompactionHandsEveryPartOverWhole(t *testing.T) {
+	f := newFixture(t)
+	f.config.Context.RecentTurnsTokens = 2000
+	huge := strings.Repeat("measurement data ", 3000)
+	f.abilities.call = func(context.Context, string, json.RawMessage) contract.Result { return contract.TextResult(huge) }
+	f.model.answer = func(call modelCall) (provider.Response, error) {
+		switch {
+		case strings.Contains(call.last(), "Write a summary that will replace it"):
+			return say("Read the cut list.")
+		case call.turns() == 0 && !strings.Contains(call.first(), "# Work so far"):
+			return use("joinery", `{"action":"joinery.read","arguments":{}}`)
+		}
+		return say("Drawn.")
+	}
+	f.start()
+	f.run("draw the cut list")
+
+	f.mu.Lock()
+	compacted := f.compacted
+	f.mu.Unlock()
+	if len(compacted) != 1 || !strings.Contains(compacted[0], "tool call joinery") || !strings.Contains(compacted[0], "tool result: "+strings.TrimSpace(huge)) {
+		t.Errorf("handed over before compaction: %.300q", compacted)
+	}
+}
+
+// A result over the input guard (limits.input_tokens) is saved whole and
+// shown from its beginning, however much room the context has left.
+func TestAResultOverTheInputGuardIsSavedAndShownFromItsBeginning(t *testing.T) {
+	f := newFixture(t)
+	f.config.Limits.InputTokens = 1000
+	big := strings.Repeat("a line of the log\n", 1000) // ~4500 tokens
+	f.abilities.call = func(context.Context, string, json.RawMessage) contract.Result { return contract.TextResult(big) }
+	var seen string
+	f.model.answer = func(call modelCall) (provider.Response, error) {
+		if call.turns() == 0 {
+			return use("joinery", `{"action":"joinery.read","arguments":{}}`)
+		}
+		seen = call.last()
+		return say("read")
+	}
+	f.start()
+	task := f.run("read the log")
+
+	if !strings.HasPrefix(seen, "a line of the log\n") || !strings.Contains(seen, "too big to read at once") || provider.EstimateTokens([]provider.Block{provider.Text(seen)}) > 1000 {
+		t.Fatalf("the model saw %d bytes: …%s", len(seen), seen[max(0, len(seen)-300):])
+	}
+	files, _ := filepath.Glob(filepath.Join(f.layout.TaskDir(task.ID), "results", "result-*.txt"))
+	if len(files) != 1 {
+		t.Fatalf("%d files saved, want 1", len(files))
+	}
+	if saved, _ := os.ReadFile(files[0]); string(saved) != big {
+		t.Error("the saved file is not the whole result")
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"blockclaw/internal/config"
 	"blockclaw/internal/contract"
 	"blockclaw/internal/guard"
 	"blockclaw/internal/provider"
@@ -26,6 +27,8 @@ type Host struct {
 	Clock time.Time
 	// RoleNames is what Roles returns.
 	RoleNames []string
+	// Input is what InputBytes returns; zero means the default guard.
+	Input int
 
 	// OnCall answers Call. OnLooks answers Looks; nil means every call looks.
 	OnCall  func(ctx context.Context, origin guard.Origin, call contract.Call) (contract.Result, error)
@@ -85,6 +88,12 @@ func (h *Host) Home() string {
 func (h *Host) Logger() *slog.Logger      { return slog.New(slog.DiscardHandler) }
 func (h *Host) Redact(text string) string { return text }
 func (h *Host) Roles() []string           { return h.RoleNames }
+func (h *Host) InputBytes() int {
+	if h.Input > 0 {
+		return h.Input
+	}
+	return provider.TextBytes(config.Default().Limits.InputTokens)
+}
 func (h *Host) Prompt(name string) string { return filepath.Join(h.Root, "prompts", name+".md") }
 
 func (h *Host) Now() time.Time {

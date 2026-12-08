@@ -131,7 +131,8 @@ func TestCompleteSendsTheRequestInCacheOrder(t *testing.T) {
 	api := newFakeAPI(t, func(int, map[string]any) reply { return reply{events: streamed("tool_use")} })
 
 	_, err := api.client(time.Hour).Complete(context.Background(), Request{
-		Model: "claude-sonnet-5-5",
+		Model:     "claude-sonnet-5-5",
+		MaxTokens: 128000,
 		System: []SystemBlock{
 			{Text: "You are Claw."},
 			{Text: "catalog: cad · web", Cache: true},
@@ -157,7 +158,7 @@ func TestCompleteSendsTheRequestInCacheOrder(t *testing.T) {
 	if api.keys[0] != "Bearer sk-test" {
 		t.Errorf("Authorization = %q", api.keys[0])
 	}
-	if body["model"] != "claude-sonnet-5-5" || body["stream"] != true || body["max_tokens"] != float64(defaultMaxTokens) {
+	if body["model"] != "claude-sonnet-5-5" || body["stream"] != true || body["max_tokens"] != float64(128000) {
 		t.Errorf("model/stream/max_tokens = %v/%v/%v", body["model"], body["stream"], body["max_tokens"])
 	}
 
@@ -203,9 +204,10 @@ func TestCompleteSendsTheRequestInCacheOrder(t *testing.T) {
 func TestCompleteUsesTheShortLifetimeWhenConfigured(t *testing.T) {
 	api := newFakeAPI(t, func(int, map[string]any) reply { return reply{events: streamed("end_turn")} })
 	_, err := api.client(5*time.Minute).Complete(context.Background(), Request{
-		Model:    "m",
-		System:   []SystemBlock{{Text: "prefix", Cache: true}},
-		Messages: []Message{UserText("hi")},
+		Model:     "m",
+		MaxTokens: 1000,
+		System:    []SystemBlock{{Text: "prefix", Cache: true}},
+		Messages:  []Message{UserText("hi")},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +224,7 @@ func TestCompleteUsesTheShortLifetimeWhenConfigured(t *testing.T) {
 
 func TestCompleteParsesTheAnswer(t *testing.T) {
 	api := newFakeAPI(t, func(int, map[string]any) reply { return reply{events: streamed("tool_use")} })
-	response, err := api.client(time.Hour).Complete(context.Background(), Request{Model: "m", Messages: []Message{UserText("hi")}})
+	response, err := api.client(time.Hour).Complete(context.Background(), Request{Model: "m", MaxTokens: 1000, Messages: []Message{UserText("hi")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +260,7 @@ func TestCompleteParsesTheAnswer(t *testing.T) {
 
 func TestAToolCallCutOffAtTheOutputLimitIsDropped(t *testing.T) {
 	api := newFakeAPI(t, func(int, map[string]any) reply { return reply{events: streamed("max_tokens")} })
-	response, err := api.client(time.Hour).Complete(context.Background(), Request{Model: "m", Messages: []Message{UserText("hi")}})
+	response, err := api.client(time.Hour).Complete(context.Background(), Request{Model: "m", MaxTokens: 1000, Messages: []Message{UserText("hi")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +277,7 @@ func TestAnswersAreReplayedUnchanged(t *testing.T) {
 	client := api.client(time.Hour)
 	ctx := context.Background()
 
-	first, err := client.Complete(ctx, Request{Model: "m", Messages: []Message{UserText("export it")}})
+	first, err := client.Complete(ctx, Request{Model: "m", MaxTokens: 1000, Messages: []Message{UserText("export it")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +290,7 @@ func TestAnswersAreReplayedUnchanged(t *testing.T) {
 	}
 
 	screenshot := Block{Type: BlockImage, MediaType: "image/png", Data: "aGVsbG8="}
-	_, err = client.Complete(ctx, Request{Model: "m", Messages: []Message{
+	_, err = client.Complete(ctx, Request{Model: "m", MaxTokens: 1000, Messages: []Message{
 		UserText("export it"),
 		assistant,
 		{Role: RoleUser, Blocks: []Block{ToolResult("toolu_1", true, Text("no such tool"), screenshot)}},
@@ -330,10 +332,10 @@ func TestAnswersAreReplayedUnchanged(t *testing.T) {
 func TestWithoutThinkingMakesAHistoryReplayableAnywhere(t *testing.T) {
 	api := newFakeAPI(t, func(int, map[string]any) reply { return reply{events: streamed("tool_use")} })
 	client := api.client(time.Hour)
-	first, _ := client.Complete(context.Background(), Request{Model: "m", Messages: []Message{UserText("go")}})
+	first, _ := client.Complete(context.Background(), Request{Model: "m", MaxTokens: 1000, Messages: []Message{UserText("go")}})
 
 	stripped := WithoutThinking([]Message{UserText("go"), first.Message()})
-	if _, err := client.Complete(context.Background(), Request{Model: "m", Messages: stripped}); err != nil {
+	if _, err := client.Complete(context.Background(), Request{Model: "m", MaxTokens: 1000, Messages: stripped}); err != nil {
 		t.Fatal(err)
 	}
 	content := at(t, api.body(t, 2), "messages", 1, "content").([]any)
@@ -355,7 +357,7 @@ func TestStructuredOutputAndRefusal(t *testing.T) {
 
 	schema := json.RawMessage(`{"type":"object","properties":{"verdict":{"type":"string"}}}`)
 	response, err := api.client(time.Hour).Complete(context.Background(), Request{
-		Model: "claude-haiku-5-5", Messages: []Message{UserText("judge")}, JSONSchema: schema, Effort: "low",
+		Model: "claude-haiku-5-5", MaxTokens: 1000, Messages: []Message{UserText("judge")}, JSONSchema: schema, Effort: "low",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -383,7 +385,7 @@ func TestTheAnswersSchemaIsSentAsWritten(t *testing.T) {
 	api := newFakeAPI(t, func(int, map[string]any) reply { return reply{events: end} })
 	schema := `{"type":"object","properties":{"verdict":{"type":"string"},"reason":{"type":"string"},"cites":{"type":"string"}},"required":["verdict","reason","cites"]}`
 	if _, err := api.client(time.Hour).Complete(context.Background(), Request{
-		Model: "claude-haiku-5-5", Messages: []Message{UserText("judge")}, JSONSchema: json.RawMessage(schema), Effort: "low",
+		Model: "claude-haiku-5-5", MaxTokens: 1000, Messages: []Message{UserText("judge")}, JSONSchema: json.RawMessage(schema), Effort: "low",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +421,7 @@ func TestErrorsAreClassified(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			api := newFakeAPI(t, func(int, map[string]any) reply { return tt.reply })
-			_, err := api.client(time.Hour).Complete(context.Background(), Request{Model: "m", Messages: []Message{UserText("hi")}})
+			_, err := api.client(time.Hour).Complete(context.Background(), Request{Model: "m", MaxTokens: 1000, Messages: []Message{UserText("hi")}})
 
 			var failure *Error
 			if !errors.As(err, &failure) {
@@ -443,7 +445,7 @@ func TestNetworkFailureIsTransientAndCancellationIsNot(t *testing.T) {
 	client := api.client(time.Hour)
 	api.server.Close()
 
-	_, err := client.Complete(context.Background(), Request{Model: "m", Messages: []Message{UserText("hi")}})
+	_, err := client.Complete(context.Background(), Request{Model: "m", MaxTokens: 1000, Messages: []Message{UserText("hi")}})
 	var failure *Error
 	if !errors.As(err, &failure) || failure.Kind != ErrTransient {
 		t.Errorf("unreachable server: err = %v, want a transient *Error", err)
@@ -451,7 +453,7 @@ func TestNetworkFailureIsTransientAndCancellationIsNot(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err = client.Complete(ctx, Request{Model: "m", Messages: []Message{UserText("hi")}})
+	_, err = client.Complete(ctx, Request{Model: "m", MaxTokens: 1000, Messages: []Message{UserText("hi")}})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("cancelled context: err = %v, want context.Canceled", err)
 	}
@@ -463,7 +465,7 @@ func TestEnvironmentCannotRedirectRequests(t *testing.T) {
 	t.Setenv("ANTHROPIC_AUTH_TOKEN", "token-from-the-environment")
 	t.Setenv("ANTHROPIC_CUSTOM_HEADERS", "X-Injected: yes")
 
-	_, err := api.client(time.Hour).Complete(context.Background(), Request{Model: "m", Messages: []Message{UserText("hi")}})
+	_, err := api.client(time.Hour).Complete(context.Background(), Request{Model: "m", MaxTokens: 1000, Messages: []Message{UserText("hi")}})
 	if err != nil {
 		t.Fatalf("Complete: %v (the environment's base URL must be ignored)", err)
 	}
@@ -475,9 +477,10 @@ func TestEnvironmentCannotRedirectRequests(t *testing.T) {
 func TestInvalidToolSchemaIsRejectedBeforeAnyRequest(t *testing.T) {
 	api := newFakeAPI(t, func(int, map[string]any) reply { return reply{events: streamed("end_turn")} })
 	_, err := api.client(time.Hour).Complete(context.Background(), Request{
-		Model:    "m",
-		Tools:    []ToolDef{{Name: "broken", Schema: json.RawMessage(`{"type":`)}},
-		Messages: []Message{UserText("hi")},
+		Model:     "m",
+		MaxTokens: 1000,
+		Tools:     []ToolDef{{Name: "broken", Schema: json.RawMessage(`{"type":`)}},
+		Messages:  []Message{UserText("hi")},
 	})
 	if err == nil || !strings.Contains(err.Error(), "broken") {
 		t.Errorf("err = %v, want the tool named", err)

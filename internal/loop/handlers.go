@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -18,7 +19,6 @@ import (
 	"unicode/utf8"
 
 	"blockclaw/internal/chat"
-	"blockclaw/internal/config"
 	"blockclaw/internal/contract"
 	"blockclaw/internal/guard"
 	"blockclaw/internal/paths"
@@ -146,7 +146,7 @@ func (a *agent) useTool(ctx context.Context, name string, raw json.RawMessage, a
 		if !strings.Contains(tool, ".") {
 			tool = name + "." + tool // a built-in's action
 		}
-		a.state.recordChange(change{Tool: tool, Text: textutil.FirstLine(result.Text(), 200), Reverse: result.Reverse})
+		a.state.recordChange(change{Tool: tool, Text: textutil.FirstLine(result.Text(), 0), Reverse: result.Reverse})
 	}
 	return result
 }
@@ -202,13 +202,10 @@ func (a *agent) guarded(ctx context.Context, tool string, effect guard.Effect, a
 func (a *agent) tidy(result contract.Result) contract.Result {
 	e := a.state.engine
 	redact := func(text string) string { return e.Guard.RedactFields(e.Redact(text)) }
-	tools := e.settings().Tools
 	trimmer := contract.Trimmer{
-		SpillDir: func() string { return filepath.Join(e.Layout.TaskDir(a.state.task.ID), "results") },
 		// Again after a web page becomes text, which decodes what the
 		// first pass could not recognise.
-		Redact:    redact,
-		ListItems: tools.ListItems, Images: tools.Images,
+		Redact: redact,
 	}
 	// Secrets and credential fields go before anything is trimmed, so a
 	// long result spilled to a file is as clean as the part the model sees.
@@ -300,11 +297,11 @@ func (a *agent) files(ctx context.Context, raw json.RawMessage, args filesArgs) 
 		switch args.Action {
 		case "read":
 			return a.guarded(ctx, toolFiles, guard.Read, raw, func(context.Context) (contract.Result, error) {
-				return readFile(owners, args.Offset, args.Limit, e.settings().Tools), nil
+				return readFile(owners, args.Offset, args.Limit, e.readBytes()), nil
 			})
 		case "list":
 			return a.guarded(ctx, toolFiles, guard.Read, raw, func(context.Context) (contract.Result, error) {
-				return listDir(owners, e.settings().Tools), nil
+				return listDir(owners), nil
 			})
 		}
 		return contract.ErrorResult(fmt.Sprintf("%s is the owner's and read-only: work on a copy in the workspace", args.Path))
@@ -318,11 +315,11 @@ func (a *agent) files(ctx context.Context, raw json.RawMessage, args filesArgs) 
 	switch args.Action {
 	case "read":
 		return a.guarded(ctx, toolFiles, guard.Read, raw, func(context.Context) (contract.Result, error) {
-			return readFile(path, args.Offset, args.Limit, e.settings().Tools), nil
+			return readFile(path, args.Offset, args.Limit, e.readBytes()), nil
 		})
 	case "list":
 		return a.guarded(ctx, toolFiles, guard.Read, raw, func(context.Context) (contract.Result, error) {
-			return listDir(path, e.settings().Tools), nil
+			return listDir(path), nil
 		})
 	case "write", "append":
 		for _, folder := range e.ModuleFolders {
@@ -384,7 +381,7 @@ func (e *Engine) ownerPath(path string) (resolved string, named bool, err error)
 	return "", false, nil
 }
 
-func readFile(path string, offset, limit int, tools config.ToolSettings) contract.Result {
+func readFile(path string, offset, limit, most int) contract.Result {
 	info, err := os.Stat(path)
 	if err != nil {
 		return contract.ErrorResult(fmt.Sprintf("%s cannot be read: %v", path, errors.Unwrap(err)))
@@ -403,13 +400,18 @@ func readFile(path string, offset, limit int, tools config.ToolSettings) contrac
 		return contract.Result{Blocks: []provider.Block{{Type: provider.BlockImage, MediaType: mediaType, Data: base64.StdEncoding.EncodeToString(data)}}}
 	}
 
-	return readText(path, info.Size(), offset, limit, tools)
+	return readText(path, info.Size(), offset, limit, most)
 }
 
-// readText returns lines of a text file, tools.ReadLines when limit is
-// not given and at most tools.ReadKB of them. The file is read in pieces
-// and only the lines asked for are kept, however large it is.
-func readText(path string, size int64, offset, limit int, tools config.ToolSettings) contract.Result {
+// readStopped ends a read that reached the input guard.
+const readStopped = "\n[Stopped in line %d at %s, the most one read returns (limits.input_tokens in config.yaml): read on from there, or fewer lines at a time.]"
+
+// readText returns lines of a text file, all from offset when limit is
+// not given, the whole result at most most bytes: the input guard
+// (limits.input_tokens), so a huge file is never held whole and a read
+// is never saved to a file again. The file is read in pieces and only
+// the lines asked for are kept.
+func readText(path string, size int64, offset, limit, most int) contract.Result {
 	file, err := os.Open(path)
 	if err != nil {
 		return contract.ErrorResult(err.Error())
@@ -423,9 +425,8 @@ func readText(path string, size int64, offset, limit int, tools config.ToolSetti
 		offset = 1
 	}
 	if limit < 1 {
-		limit = tools.ReadLines
+		limit = math.MaxInt - offset
 	}
-	maxReadBytes := tools.ReadKB << 10
 
 	var kept bytes.Buffer
 	lines, cut := 0, false
@@ -438,7 +439,7 @@ func readText(path string, size int64, offset, limit int, tools config.ToolSetti
 			}
 			lineStart = piece[len(piece)-1] == '\n'
 			if lines >= offset && lines < offset+limit && !cut {
-				room := maxReadBytes - kept.Len()
+				room := max(most-kept.Len(), 0)
 				if len(piece) > room {
 					piece, cut = piece[:room], true
 				}
@@ -462,12 +463,33 @@ func readText(path string, size int64, offset, limit int, tools config.ToolSetti
 	if offset > lines {
 		return contract.ErrorResult(fmt.Sprintf("%s has only %d lines", path, lines))
 	}
-	end := min(offset-1+limit, lines)
-	text := strings.ToValidUTF8(strings.TrimRight(kept.String(), "\n"), "�")
-	if cut {
-		text += fmt.Sprintf("\n[Cut after %s: read fewer lines at a time.]", chat.FormatSize(int64(maxReadBytes)))
+	if !cut {
+		end := min(offset-1+limit, lines)
+		text := fmt.Sprintf("%s (lines %d-%d of %d)\n", path, offset, end, lines) +
+			strings.ToValidUTF8(strings.TrimRight(kept.String(), "\n"), "�")
+		if len(text) <= most {
+			return contract.TextResult(text)
+		}
 	}
-	return contract.TextResult(fmt.Sprintf("%s (lines %d-%d of %d)\n", path, offset, end, lines) + text)
+	// Stopped at the guard, or the header took the read over it: the
+	// header and the note count too, so what was kept gives up as many
+	// bytes as they take, at a character.
+	shown := kept.Bytes()
+	for {
+		end := offset + bytes.Count(bytes.TrimRight(shown, "\n"), []byte("\n"))
+		text := fmt.Sprintf("%s (lines %d-%d of %d)\n", path, offset, end, lines) +
+			strings.ToValidUTF8(strings.TrimRight(string(shown), "\n"), "�") +
+			fmt.Sprintf(readStopped, end, chat.FormatSize(int64(len(shown))))
+		over := len(text) - most
+		if over <= 0 || len(shown) == 0 {
+			return contract.TextResult(text)
+		}
+		cut := max(len(shown)-over, 0)
+		for cut > 0 && !utf8.RuneStart(shown[cut]) {
+			cut--
+		}
+		shown = shown[:cut]
+	}
 }
 
 // looksBinary reports whether the start of a file is not text: it holds a
@@ -488,18 +510,14 @@ func looksBinary(start []byte, whole bool) bool {
 	return true
 }
 
-func listDir(path string, tools config.ToolSettings) contract.Result {
+func listDir(path string) contract.Result {
 	entries, err := os.ReadDir(path)
 	if err != nil {
 		return contract.ErrorResult(fmt.Sprintf("%s cannot be listed: %v", path, errors.Unwrap(err)))
 	}
 	var listing strings.Builder
 	fmt.Fprintf(&listing, "%s (%d entries)\n", path, len(entries))
-	for i, entry := range entries {
-		if i == tools.ListEntries {
-			fmt.Fprintf(&listing, "… and %d more", len(entries)-tools.ListEntries)
-			break
-		}
+	for _, entry := range entries {
 		if entry.IsDir() {
 			listing.WriteString(entry.Name() + "/\n")
 			continue
@@ -636,9 +654,10 @@ func (a *agent) report(ctx context.Context, raw json.RawMessage, args reportArgs
 }
 
 // askOwner posts the agent's question and waits for the answer, up to a
-// deadline. A question about one request (or none named) is answered as
-// any: a yes accepts what it asked. One about several lists them
-// numbered, and the owner picks which they approve.
+// deadline. One about several requests lists them numbered and suggests
+// a reply for each. The answer is recorded against each request, or the
+// question, in place of a message of the owner's: the classifier reads
+// what it says.
 func (a *agent) askOwner(ctx context.Context, args reportArgs, requests, files, replies, fill []string) contract.Result {
 	e := a.state.engine
 
@@ -666,19 +685,15 @@ func (a *agent) askOwner(ctx context.Context, args reportArgs, requests, files, 
 	}
 	q := question{chat: args.Chat, post: chat.Post{Kind: chat.KindNeedsYou, Text: text, Files: files, Replies: replies, Fill: fill}, wait: wait}
 	if len(requests) > 1 {
-		// Each request approved is an approval of its own, naming the
-		// question, so the classifier allows what it asked and nothing
-		// else of the question.
+		// The answer is recorded against each request, naming the
+		// question, so the classifier reads what it says of each.
 		q.asked = asked
 		for i, request := range requests {
 			q.items = append(q.items, askItem{text: request, name: fmt.Sprintf("Request %d: %s", i+1, request), covers: guard.Cover{Any: true}})
 		}
 	} else {
-		// A yes, typed or a thumbs-up, accepts what the question offered.
-		// The question is the agent's words, so the yes alone would cover
-		// nothing; recorded together as an approval, the owner's words
-		// cover what they agreed to, and doing it is not blocked and asked
-		// about again.
+		// The question is the agent's words: recorded with the answer, the
+		// owner's words cover what they say of it.
 		q.asked = text
 		q.items = []askItem{{name: "Everything the question asks", covers: guard.Cover{Any: true}}}
 	}
@@ -690,13 +705,7 @@ func (a *agent) askOwner(ctx context.Context, args reportArgs, requests, files, 
 		return a.unanswered(ctx, args)
 	case ans.verdict == answerPassedOn:
 		return contract.TextResult("The owner answered by passing something on. " + passedOn(ans.reply.text))
-	case len(requests) > 1:
-		// An answer to the agent's question, whatever it picked, is no
-		// failed call.
-		return contract.TextResult(q.said(ans).Text())
 	}
-	// A no is words here: the question is the agent's, and the owner's
-	// answer to it is what they wrote.
 	return contract.TextResult("The owner answered: " + ans.reply.text)
 }
 
@@ -778,8 +787,9 @@ func (a *agent) waitForOwner(ctx context.Context, name string, post chat.Post, w
 		}
 		answered = true
 		if reply.intent != "" {
-			// An approval takes its place later (approve); any other
-			// answer stays one of the owner's messages.
+			// When the question asked about something, the approvals of
+			// it take its place (recordAnswer); any other answer stays
+			// one of the owner's messages.
 			a.origin.AddMessage(reply.intent, post.Text)
 			// What the reply answers, for the modules that learn from
 			// the owner's messages (contract.TaskEnd).

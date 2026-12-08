@@ -22,7 +22,9 @@ import (
 	"sort"
 	"strings"
 
+	"blockclaw/internal/config"
 	"blockclaw/internal/contract"
+	"blockclaw/internal/textutil"
 )
 
 // boxTool is one box as the model is given it: its name and
@@ -154,7 +156,7 @@ func (s *Service) Overview() string {
 	var lines []string
 	for _, name := range slices.Sorted(maps.Keys(snapshot.Skills)) {
 		if isModules, _ := s.moduleSkill(name); !inBox[name] && !isModules && s.enabled(name) {
-			lines = append(lines, "- "+name+": "+snapshot.Skills[name].Description)
+			lines = append(lines, "- "+name+": "+s.described(snapshot.Skills[name].Description))
 		}
 	}
 	var b strings.Builder
@@ -188,6 +190,18 @@ func (s *Service) CatalogVersion(name string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// descriptionChars is how much of each description a catalog shows
+// (catalog.description_chars of the kernel's settings).
+func (s *Service) descriptionChars() int {
+	return config.KernelSettingsOf(s.settings).Catalog.DescriptionChars
+}
+
+// described is a description as a catalog shows it: on one line, cut at
+// a word past catalog.description_chars.
+func (s *Service) described(text string) string {
+	return textutil.ClipAtWord(textutil.Flatten(text), s.descriptionChars())
+}
+
 // renderCatalog writes a box's catalog. health adds what is
 // degraded or not ready yet, which says nothing about what the box
 // holds.
@@ -201,7 +215,7 @@ func (s *Service) renderCatalog(g boxTool, health bool) string {
 	if len(g.skills) > 0 {
 		b.WriteString("\n## Skills\n")
 		for _, skill := range g.skills {
-			b.WriteString("- " + skill.Name + ": " + skill.Description + "\n")
+			b.WriteString("- " + skill.Name + ": " + s.described(skill.Description) + "\n")
 		}
 	}
 	if len(g.manifests) == 0 {
@@ -210,7 +224,7 @@ func (s *Service) renderCatalog(g boxTool, health bool) string {
 	}
 	b.WriteString("\n## Abilities\n")
 	for _, manifest := range g.manifests {
-		b.WriteString("- " + manifest.Name + ": " + manifest.Description)
+		b.WriteString("- " + manifest.Name + ": " + s.described(manifest.Description))
 		if health && s.degraded(unitOf(manifest)) {
 			b.WriteString(" (degraded: currently failing)")
 		}
@@ -236,12 +250,12 @@ func (s *Service) renderCatalog(g boxTool, health bool) string {
 			continue
 		}
 		for _, tool := range tools {
-			fmt.Fprintf(&b, "  - %s %s: %s\n", tool.FullName(), CompactSchema(tool.Schema), strings.TrimSpace(tool.Description))
+			fmt.Fprintf(&b, "  - %s %s: %s\n", tool.FullName(), CatalogSchema(tool.Schema, s.descriptionChars()), s.described(tool.Description))
 		}
 		if len(resources) > 0 {
 			fmt.Fprintf(&b, "  Documents it offers, read with %s.%s and {\"uri\": …}:\n", manifest.Name, readResourceTool)
 			for _, resource := range resources {
-				label := strings.TrimSpace(strings.TrimSpace(resource.Title + ": " + resource.Description))
+				label := strings.TrimSpace(strings.TrimSpace(resource.Title + ": " + s.described(resource.Description)))
 				fmt.Fprintf(&b, "  - %s %s\n", resource.Name, strings.Trim(label, ": "))
 			}
 		}

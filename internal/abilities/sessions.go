@@ -38,8 +38,6 @@ const (
 	listTimeout = 30 * time.Second
 	// helpTimeout bounds asking a command-line program for its usage text.
 	helpTimeout = 15 * time.Second
-	// maxHelpChars is how much of a program's usage text is indexed.
-	maxHelpChars = 1500
 )
 
 // session is a live connection to one MCP server.
@@ -458,7 +456,7 @@ const tailLines = 5
 func (t *outputTail) add(line string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.lines = append(t.lines, textutil.OneLine(line, 300))
+	t.lines = append(t.lines, textutil.Flatten(line))
 	if len(t.lines) > tailLines {
 		t.lines = t.lines[len(t.lines)-tailLines:]
 	}
@@ -642,7 +640,7 @@ func (s *Service) probe(ctx context.Context, manifest *Manifest) error {
 		return err
 	}
 	if response.IsError {
-		return errors.New("the probe call reported an error: " + textutil.OneLine(convertResult(response).Text(), 200))
+		return errors.New("the probe call reported an error: " + textutil.Flatten(convertResult(response).Text()))
 	}
 	return nil
 }

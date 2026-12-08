@@ -54,11 +54,7 @@ func (m *Memory) overview(now time.Time) string {
 		}
 	}
 	text.WriteString("\n**Topics**\n")
-	for i, t := range topics {
-		if i == limits.Topics {
-			fmt.Fprintf(&text, "and %d more.\n", len(topics)-limits.Topics)
-			break
-		}
+	for _, t := range topics {
 		line := fmt.Sprintf("- %s (%s, %d)", t.displayTitle(), t.name, t.count())
 		if description := t.displayDescription(); description != "" {
 			line += ": " + description
@@ -68,11 +64,7 @@ func (m *Memory) overview(now time.Time) string {
 	recent, err := m.stampedSince(now.AddDate(0, 0, -limits.RecentDays))
 	if err == nil && len(recent) > 0 {
 		text.WriteString("\n**Learned lately**\n")
-		for i, line := range recent {
-			if i == limits.Recent {
-				fmt.Fprintf(&text, "and %d more.\n", len(recent)-limits.Recent)
-				break
-			}
+		for _, line := range recent {
 			fmt.Fprintf(&text, "- [%s] %s\n", place(line.topic, line.section), describeForOwner(line.fact))
 		}
 	}

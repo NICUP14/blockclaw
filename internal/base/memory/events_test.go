@@ -63,6 +63,28 @@ func TestMemoryTidiesOnIdleAtMostWeekly(t *testing.T) {
 	}
 }
 
+// Memory reads the newest of a compaction's turns that fit the input
+// guard, each whole: one too big for what is left is skipped, and older
+// ones still go in.
+func TestBeforeCompactionMemoryReadsTheNewestTurnsThatFitEachWhole(t *testing.T) {
+	p := &planner{}
+	f, host := newOrganising(t, p)
+	old := strings.Repeat("assistant: I read the supplier's offer and checked the prices.\n", 10)
+	recent := "assistant: The oak is 520 EUR a cubic metre, delivered."
+	huge := "tool result: " + strings.Repeat("measurement data ", 3000)
+	host.Input = len(old) + len(turnsSeparator) + len(recent) // the two fit exactly
+	var shown string
+	p.keep = func(in keepInput) keepAnswer {
+		shown = in.Turns
+		return keepAnswer{}
+	}
+	f.BeforeCompaction(context.Background(), contract.Compaction{TaskID: 9, Turns: []string{old, huge, recent}})
+	f.work(context.Background())
+	if shown != old+turnsSeparator+recent {
+		t.Errorf("memory read %.200q, want the two turns that fit, without the one too big", shown)
+	}
+}
+
 // What a task's turns hold that is worth keeping is saved before they are
 // compacted, with the task's source: never the owner's words, never into
 // the owner's topics. It is organised when the task ends.
@@ -91,13 +113,13 @@ func TestBeforeCompactionWhatIsWorthKeepingIsSavedAsTheTask(t *testing.T) {
 	}
 
 	// Short turns hold nothing worth a question.
-	f.BeforeCompaction(context.Background(), contract.Compaction{TaskID: 9, Turns: "user: hi"})
+	f.BeforeCompaction(context.Background(), contract.Compaction{TaskID: 9, Turns: []string{"user: hi"}})
 	f.work(context.Background())
 	if len(p.kept) != 0 {
 		t.Fatalf("short turns were read: %+v", p.kept)
 	}
 
-	f.BeforeCompaction(context.Background(), contract.Compaction{TaskID: 9, Turns: turns})
+	f.BeforeCompaction(context.Background(), contract.Compaction{TaskID: 9, Turns: []string{turns}})
 	f.work(context.Background())
 	if got := f.rawFile("suppliers"); got != "# Suppliers\n\n## Prices\n- Elmwood Timber delivers oak at 520 EUR a cubic metre <!-- fact; 2026-11-30; read in task 9 -->\n" {
 		t.Errorf("suppliers.md = %q", got)
@@ -109,7 +131,7 @@ func TestBeforeCompactionWhatIsWorthKeepingIsSavedAsTheTask(t *testing.T) {
 		t.Errorf("asked for %v", host.Asked())
 	}
 	// Any task's turns are what was read in it, never the owner's words.
-	f.BeforeCompaction(context.Background(), contract.Compaction{TaskID: 7, Turns: turns + " "})
+	f.BeforeCompaction(context.Background(), contract.Compaction{TaskID: 7, Turns: []string{turns + " "}})
 	p.keep = func(keepInput) keepAnswer {
 		var answer keepAnswer
 		answer.Entries = append(answer.Entries, struct {

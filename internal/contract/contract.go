@@ -71,6 +71,10 @@ type Result struct {
 	// that made it; WithNote shows it. A module or the kernel never reads
 	// it: their calls' results stay as the tool returned them.
 	Note string
+	// Refusal marks the message of a call the guard did not allow
+	// (BlockResult): the kernel's words about the agent's own call, not
+	// text read from outside, so the input guard does not cut it.
+	Refusal bool
 }
 
 // Blocked is a call the classifier did not allow, as the owner is asked
@@ -88,6 +92,10 @@ type Blocked struct {
 	// OwnerOnly marks a call only the owner decides (guard.DeciderOwner,
 	// guard.Verdict.OwnerOnly): it is asked about at once, on its own.
 	OwnerOnly bool
+	// Quoted is the call as the guard quotes it (guard.Guard.Quote) when
+	// Action shows it to the owner in other words: their answer is
+	// recorded against the call the guard judges.
+	Quoted string
 }
 
 // Describing returns the result with the blocked tool's name and one-line
@@ -125,12 +133,12 @@ func BlockResult(message, quoted string, verdict guard.Verdict) Result {
 			message += "."
 		}
 		result := ErrorResult(message + " " + notAskable)
-		result.Note = strings.TrimSpace(verdict.Note)
+		result.Note, result.Refusal = strings.TrimSpace(verdict.Note), true
 		return result
 	}
 	result := ErrorResult(message)
 	result.Blocked = &Blocked{Action: quoted, Reason: verdict.Reason, OwnerOnly: verdict.OwnerOnly()}
-	result.Note = strings.TrimSpace(verdict.Note)
+	result.Note, result.Refusal = strings.TrimSpace(verdict.Note), true
 	return result
 }
 

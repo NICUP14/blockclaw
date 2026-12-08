@@ -13,7 +13,7 @@ Commands that change the host need root. Claw never runs them for you: you type 
   - [tools/deploy/host-prep.sh](#toolsdeployhost-prepsh)
 - [Configuration](#configuration)
   - [When a change takes effect](#when-a-change-takes-effect)
-  - [Models: providers, roles, effort, prices](#models-providers-roles-effort-prices)
+  - [Models: providers, roles, effort, prices, sizes](#models-providers-roles-effort-prices-sizes)
   - [Budget, limits and context](#budget-limits-and-context)
   - [Supervisor](#supervisor)
   - [Chat and notifications](#chat-and-notifications)
@@ -195,7 +195,7 @@ With a mistake in the file, the kernel does not start. systemd tries again every
 | `/etc/claw/jobs/` | within half a minute | nothing ([using.md](using.md)) |
 | a secret | at start | `claw secret …` restarts Claw and the gateway itself |
 
-### Models: providers, roles, effort, prices
+### Models: providers, roles, effort, prices, sizes
 
 | Key | Default | What it does |
 |---|---|---|
@@ -207,6 +207,7 @@ With a mistake in the file, the kernel does not start. systemd tries again every
 | `worker_role` | `default` | The role workers run on, unless the task names another for one (`spawn` with `role`). Never `fast` |
 | `effort.<role>` | `fast: low`, `default: medium`, `smart: high` | How hard the role's model thinks: `low`, `medium`, `high`, `xhigh` or `max` |
 | `prices.<provider/model>` | none: only what the file says | US dollars per million tokens: `input`, `output`, `cache_read`. Every model in a role needs one, or Claw does not start and `claw doctor` names each model without one. The shipped file prices the three models above |
+| `models.<provider/model>` | none: only what the file says | What the model can take and write, in tokens, as its provider documents it: `context`, its context window (the request and the answer together), and `output`, the most one answer may be, thinking included. Every request asks for `output`, or `limits.output_tokens` when that is less; a tool result too big for `context` less that answer, after what the task already holds, is saved to a file and the model gets what fits. Every model in a role needs one, as with `prices`. The shipped file sizes the three models above. A provider may count the answer asked for against a per-minute output limit when the request starts: if requests are refused for that (HTTP 429), lower `limits.output_tokens` |
 
 A provider you write replaces the default entry whole; its `cache_ttl` and `base_url` still default. The `provider` part of a model name (`litellm/…`) is a key under `providers`; the `model` part is a `model_name` in `litellm.yaml`.
 
@@ -221,7 +222,9 @@ A provider you write replaces the default entry whole; its `cache_ttl` and `base
 | `limits.task_tokens` | `400000` | Tokens a task may use, its workers included |
 | `limits.task_steps` | `80` | Model turns a task may take. Then it stops and says `the step limit of 80 was reached` |
 | `limits.task_time` | `1h` | How long a task may run, not counting time waiting for you |
-| `context.recent_turns_tokens` | `30000` | Recent turns kept whole in a task's context; older ones are summarised |
+| `limits.output_tokens` | `32000` | The output guard: the most one answer may be, thinking included, against a model writing without end. A model's own `output` under `models` is used when it is less. An answer cut off at it counts toward `tasks.cut_offs` in the kernel's settings |
+| `limits.input_tokens` | `100000` | The input guard: the most one piece may put into a model's context, a tool's result, a file read or a question to the safety check. It guards against garbage, such as a huge log, being read and paid for on every step. A result over it is saved whole to a file in the task's folder and the model shown its beginning; a file read stops there and says where to read on; a question to the safety check over it is refused, and the agent told to make the call smaller. Nothing else cuts what a model reads |
+| `context.recent_turns_tokens` | `400000` | Recent turns kept whole in a task's context; older ones are summarised. With `limits.input_tokens` it must fit the room of every role that runs tasks (each model's `context` less the answer it is asked for), or doctor and the start refuse it |
 
 ### Supervisor
 
@@ -298,7 +301,7 @@ The agent can read these files but never change them: they are root's.
 sudoedit /etc/claw/kernel/config.yaml
 ```
 
-The kernel's own limits that are not in `config.yaml` have a file of their own, `/etc/claw/kernel/config.yaml`, in the same form as a module's: what the safety check is shown (`guard`), what one tool result may hold (`tools`), and how a task runs and ends (`tasks`). Every key is in the shipped file with its default and a comment on what it does; [reference.md: Kernel settings](reference.md#kernel-settings) lists them.
+The kernel's own limits that are not in `config.yaml` have a file of their own, `/etc/claw/kernel/config.yaml`, in the same form as a module's: how a task runs and ends (`tasks`), when a chat's summary is rewritten (`chats`), and how much of each description a catalog shows (`catalog`). Every key is in the shipped file with its default and a comment on what it does; [reference.md: Kernel settings](reference.md#kernel-settings) lists them.
 
 It behaves as a module's file does: a change applies from the next use, with no restart; a key left out, or a deleted file, means the default; a file with an unknown key or a bad value is not used, the last good settings stay, and `claw doctor` reports `FAIL  /etc/claw/kernel/config.yaml is not used, …: line <n>: …` until you fix it; `bootstrap --update` removes the keys the new version no longer has. Every number must be above zero. The agent can read it, never change it.
 
@@ -404,7 +407,7 @@ sudo claw bootstrap --update
 | prompts, shipped skills, Claw's boxes (`boxes/default`, `home`, `protected`; a block's step in `recipe.d/` and its drop-in in `box.d/` stay), `offline.nft` | added when missing | **replaced** when they differ |
 | the guide's documents | added when missing | **replaced** when they differ |
 | `config.yaml`, `rules.yaml`, `litellm.yaml`, the kernel's `kernel/config.yaml`, each module's `<module>/config.yaml`, the shipped jobs in `jobs/` | added when missing | **never replaced**; `--update` names each one that differs (`kept /etc/claw/…: yours differs from the shipped one`) |
-| keys in the kernel's and the modules' settings that the new version no longer has | kept | **removed**, the rest of the file as it is; yours is kept as `config.yaml.before-update` |
+| keys in the kernel's and the modules' settings that the new version no longer has | kept | **removed**, the rest of the file as it is; yours is kept as `config.yaml.before-update`. A module whose shipped file has no settings left (`system`) has every key removed, and its file is written back as `{}` |
 | a file or folder Claw shipped before and this version no longer does | kept, still listed in the receipt | **removed** while it is what bootstrap installed; one you changed is **kept** and named (`kept /etc/claw/…: this version no longer ships it, but yours differs …`) |
 | AppArmor profiles already in place | kept | **kept** |
 | service units | **replaced** when they differ | **replaced** when they differ |
@@ -653,7 +656,7 @@ An example: a model `extra-model` from a provider whose key you seal as `extra_a
    ```sh
    sudo claw secret set extra_api_key --target gateway
    ```
-3. Name it in a role, and give it a price, in `config.yaml`:
+3. Name it in a role, and give it a price and its sizes, in `config.yaml`:
    ```sh
    sudoedit /etc/claw/config.yaml
    ```
@@ -662,8 +665,14 @@ An example: a model `extra-model` from a provider whose key you seal as `extra_a
      smart: [litellm/claude-opus-5-5, litellm/extra-model]   # a fallback after the first
    prices:
      litellm/extra-model: {input: 3, output: 15, cache_read: 0.30}
+   models:
+     litellm/extra-model: {context: 200000, output: 64000}   # from the provider's documentation
+   context:
+     recent_turns_tokens: 68000   # so a task's turns and one more piece fit this model's room
    ```
-   Add the price under the `prices` your file already has: prices have no default, so every model a role names needs its line there. Only the roles you write change; the others keep their defaults.
+   Add the price under the `prices` your file already has, and the sizes under its `models`: neither has a default, so every model a role names needs its line in both. Only the roles you write change; the others keep their defaults.
+
+   A model with a smaller context also bounds how far a task's turns may grow. `context.recent_turns_tokens` plus `limits.input_tokens` must fit the room of every role's models: each one's `context` less the answer it is asked for (its `output`, or `limits.output_tokens` when that is less). Here that is 200000 less 32000, so 168000, and with the input guard of 100000 the turns may reach at most 68000. Otherwise `claw doctor` refuses the file and Claw does not start.
 4. Check and restart:
    ```sh
    sudo claw doctor
@@ -703,7 +712,7 @@ Use the host's Python version. The lock is built into the binary, so plain boots
 
 ### Update Claw
 
-Download the new release's package and check it ([install.md, step 1](install.md#1-download-and-check-the-package)), then install it over the old one:
+Download the new release's package and check it ([install.md, step 1](install.md#1-download-and-check-the-package)). Read its release notes first: a version may need a key in `config.yaml` that it cannot start without, which `--update` never writes there for you, since the file is yours. Add it before installing; otherwise Claw stops at its start, and `sudo claw doctor` names what is missing. (The version that brought `models:` needs one line there for every model a role names: [Models](#models-providers-roles-effort-prices-sizes).) Then install it over the old one:
 
 ```sh
 sudo apt install ./blockclaw_<version>-1_amd64.deb          # Debian
@@ -1135,7 +1144,7 @@ Start with `sudo claw doctor`: every failing line says what to do ([Doctor](#doc
 | `the <c> instance no longer matches its box definition` | `sudo claw doctor \| grep boxes:` | The instance was changed outside Claw (its type or network differs from `box.yaml`), or the host gained or lost KVM since it was made ([Boxes without KVM](#boxes-without-kvm)); an edit of `box.yaml` itself is rebuilt by itself: `sudo claw abilities rebuild <c>` |
 | `the <c> box is still being built` | `sudo claw status` | Wait. A first build can take several minutes |
 | A task says a secret was not used: `… with the secret <name>: <reason>` | the reason says which, where, why | A target, a missing or switched-off secret: run the command the reason gives (`sudo claw secret target`, `set`, `enable`). The classifier's no: Claw asked you in the chat; reply yes, or ask again in words that cover the use |
-| `Claw's plan: …`, `Claw wants to change the plan you approved: …` or `Claw wants to: …` in a chat | | Claw asks about the agent's plan, or an action, its check blocked. Reply yes (or react 👍) to approve it, or say what to do instead ([using.md: A blocked action](using.md#a-blocked-action)) |
+| `Claw's plan: …`, `Claw wants to change the plan you answered about: …` or `Claw wants to: …` in a chat | | Claw asks about the agent's plan, or an action, its check blocked. Reply yes (or react 👍) to approve it, or answer in your own words ([using.md: A blocked action](using.md#a-blocked-action)) |
 | `You sent <file>. What should I do with it?` | | You sent files without words. Say what to do with them; the task goes on with the files ([using.md: Sending files](using.md#sending-files-to-claw)) |
 | `database is at schema version <n>, newer than this binary's <m>` | `claw version` | You run an older binary on newer data: update, or restore the backup from before ([Roll back](#roll-back)) |
 | Instances on `claw-offline` get no address; `journalctl -k \| grep apparmor` shows `DENIED profile="dnsmasq" name="/var/lib/incus/networks/claw-offline/dnsmasq.raw"` (or `.../dnsmasq.hosts/`) | doctor's `dnsmasq profile` line | `sudo claw bootstrap`: it adds the rules for Incus's files to `/etc/apparmor.d/local/usr.sbin.dnsmasq` and reloads the profile |

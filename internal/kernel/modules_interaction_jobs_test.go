@@ -340,7 +340,7 @@ func TestWatchesCheckedWhenIdleAreToldOrHandedToARun(t *testing.T) {
 		return text("ok")
 	}
 
-	now.Add(int64(46 * time.Minute))
+	now.Add(int64(61 * time.Minute))
 	told, _ := w.expect("The supplier's offer arrived: 412 EUR.")
 	if told.Chat != "chat-Supplier" || told.Silent || !strings.HasSuffix(told.Text, "\n\nThis watch has ended.") ||
 		len(told.Replies) != 1 || told.Replies[0].Label != "Look into it" {
@@ -474,7 +474,7 @@ func TestTheOwnerListsRemindersAndTheirSettingsChangeTheSnoozeOffered(t *testing
 	w.use("reminders.add", `{"text":"Pay the rent","why":"it is due on the 20th","at":"`+at+`"}`)
 
 	w.say("villa", "m1", "/reminders")
-	listed, _ := w.expect("**Reminders**, the next 30 days:")
+	listed, _ := w.expect("**Reminders**\n")
 	for _, want := range []string{"Call the supplier — the owner asked — said, not marked done", ": Pay the rent — it is due on the 20th"} {
 		if !strings.Contains(listed.Text, want) {
 			t.Errorf("/reminders lacks %q:\n%s", want, listed.Text)
@@ -601,9 +601,9 @@ func TestTheAgentOpensANamedChatAndItsReportLandsThere(t *testing.T) {
 }
 
 // The agent reads the spend, the health and the abilities through the
-// system module as the owner's commands show them, and the owner's
-// settings file sets how many tasks it lists.
-func TestTheAgentReadsSpendHealthAndAbilitiesAndTheSettingsLimitTheList(t *testing.T) {
+// system module as the owner's commands show them, and every task unless
+// the call names a limit.
+func TestTheAgentReadsSpendHealthAbilitiesAndTasks(t *testing.T) {
 	w := newWorld(t)
 	if err := w.kernel.abilities.Register(&feedAbility{}); err != nil {
 		t.Fatal(err)
@@ -624,13 +624,11 @@ func TestTheAgentReadsSpendHealthAndAbilitiesAndTheSettingsLimitTheList(t *testi
 	w.say("villa", "m2", "draw the roof")
 	eventually(t, "the second task", func() bool { return len(w.channel.Sent()) >= 4 })
 	w.finished(2)
-	settings := w.layout.ModuleSettings("system")
-	os.MkdirAll(filepath.Dir(settings), 0o755)
-	if err := os.WriteFile(settings, []byte("default: 1\n"), 0o644); err != nil {
-		t.Fatal(err)
+	if listed := w.use("system.tasks", `{}`); strings.Count(listed, "- #") != 2 {
+		t.Errorf("tasks without a limit = %q, want both", listed)
 	}
-	if listed := w.use("system.tasks", `{}`); strings.Count(listed, "- #") != 1 || !strings.HasPrefix(listed, "- #2 ") {
-		t.Errorf("tasks with default 1 = %q", listed)
+	if listed := w.use("system.tasks", `{"limit":1}`); strings.Count(listed, "- #") != 1 || !strings.HasPrefix(listed, "- #2 ") {
+		t.Errorf("tasks with limit 1 = %q", listed)
 	}
 }
 

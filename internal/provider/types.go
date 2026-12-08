@@ -152,10 +152,12 @@ type ToolDef struct {
 // Request is one call to a model.
 type Request struct {
 	// Model is filled in by Roles; callers leave it empty.
-	Model     string
-	System    []SystemBlock
-	Tools     []ToolDef
-	Messages  []Message
+	Model    string
+	System   []SystemBlock
+	Tools    []ToolDef
+	Messages []Message
+	// MaxTokens bounds the answer; Roles fills in all the model can
+	// write when it is zero.
 	MaxTokens int
 	// Effort is the reasoning effort ("low" … "max"); empty means the
 	// provider's default. Roles fills it in from the configuration.
@@ -261,14 +263,23 @@ func IsStaleThinking(err error) bool {
 	return errors.As(err, &perr) && perr.Kind == ErrStaleThinking
 }
 
+// CharsPerToken is a common average for mixed text, for estimates.
+const CharsPerToken = 4
+
+// What EstimateTokens counts beside a block's text.
+const (
+	imageTokens   = 1200 // a downscaled screenshot or preview
+	blockOverhead = 8
+)
+
+// TextBytes is the most text one block may hold and still be estimated at
+// no more than tokens (EstimateTokens): how a bound in tokens becomes one
+// in bytes.
+func TextBytes(tokens int) int { return max(tokens-blockOverhead, 0) * CharsPerToken }
+
 // EstimateTokens gives a rough size of some content in tokens. It is used
 // for budgeting context, never for billing: providers report real usage.
 func EstimateTokens(blocks []Block) int {
-	const (
-		charsPerToken = 4    // a common average for mixed text
-		imageTokens   = 1200 // a downscaled screenshot or preview
-		blockOverhead = 8
-	)
 	total := 0
 	for _, block := range blocks {
 		total += blockOverhead
@@ -279,9 +290,9 @@ func EstimateTokens(blocks []Block) int {
 			total += EstimateTokens(block.Content)
 		case BlockThinking:
 			// Reasoning is replayed opaquely; its stored form is a fair proxy.
-			total += len(block.Raw) / charsPerToken
+			total += len(block.Raw) / CharsPerToken
 		default:
-			total += (len(block.Text) + len(block.Input) + len(block.ToolName)) / charsPerToken
+			total += (len(block.Text) + len(block.Input) + len(block.ToolName)) / CharsPerToken
 		}
 	}
 	return total

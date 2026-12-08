@@ -313,7 +313,7 @@ func TestModelQuickPass(t *testing.T) {
 			}
 			// What the modules recall for the message, as the kernel
 			// offers it (kernel.quickRecall).
-			recalled, err := o.memory.Recall(c.message, 300)
+			recalled, err := o.memory.Recall(c.message)
 			if err != nil {
 				t.Fatal(err)
 			}

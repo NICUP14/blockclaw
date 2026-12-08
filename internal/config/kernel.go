@@ -9,38 +9,18 @@ package config
 // The packages that use them take a func returning them (Settings in their
 // options); a nil func means the defaults (KernelSettingsOf).
 type KernelSettings struct {
-	Guard GuardSettings `yaml:"guard"`
-	Tools ToolSettings  `yaml:"tools"`
-	Tasks TaskSettings  `yaml:"tasks"`
+	Tasks   TaskSettings    `yaml:"tasks"`
+	Chats   ChatSettings    `yaml:"chats"`
+	Catalog CatalogSettings `yaml:"catalog"`
 }
 
-// GuardSettings are what the classifier is shown.
-type GuardSettings struct {
-	// RecentCalls is how many of the task's earlier allowed calls to the
-	// same ability the classifier sees for a call that carries secrets.
-	RecentCalls int `yaml:"recent_calls"`
-	// RecentCallBytes is how much of the arguments of each earlier call
-	// it sees, those and the calls blocked in the task. The audit log
-	// keeps 2000 bytes of a call's arguments, so more shows nothing more.
-	RecentCallBytes int `yaml:"recent_call_bytes" max:"2000"`
-	// QuestionBytes bounds the question, as JSON, the classifier is given
-	// whole; a call over it is blocked unread, not asked about, and the
-	// agent told to make it smaller.
-	QuestionBytes int `yaml:"question_bytes"`
-}
-
-// ToolSettings are what one tool result may hold.
-type ToolSettings struct {
-	// ListItems caps a JSON list in a result, and Images the images kept
-	// from one result.
-	ListItems int `yaml:"list_items"`
-	Images    int `yaml:"images"`
-	// ReadLines is how many lines files.read returns when the call names
-	// no number, ReadKB the most text, in KiB, it returns at once, and
-	// ListEntries the entries files.list shows.
-	ReadLines   int `yaml:"read_lines"`
-	ReadKB      int `yaml:"read_kb"`
-	ListEntries int `yaml:"list_entries"`
+// CatalogSettings are how a box's catalog and the list of skills show
+// what they list.
+type CatalogSettings struct {
+	// DescriptionChars is the most of each description shown: a skill's,
+	// an ability's, a tool's and its arguments', a resource's. Past it the
+	// description is cut at a word.
+	DescriptionChars int `yaml:"description_chars"`
 }
 
 // TaskSettings are how a task runs and ends.
@@ -48,28 +28,27 @@ type TaskSettings struct {
 	// CutOffs is how many answers in a row may reach the model's output
 	// limit before the task, or a worker, gives up.
 	CutOffs int `yaml:"cut_offs"`
-	// ResultCalls is how many of a task's calls, newest first, are read
-	// for the account under its result and for the result check.
-	ResultCalls int `yaml:"result_calls"`
-	// ResultCheckChars is how much of a result the result check reads; it
-	// reads a third of that of the request.
-	ResultCheckChars int `yaml:"result_check_chars"`
-	// CompactionMemoryChars is how much of the turns about to be
-	// summarised away the modules are handed (memory files facts from
-	// them); past it the oldest are left out.
-	CompactionMemoryChars int `yaml:"compaction_memory_chars"`
+	// ShortSteps is how many steps a task may take and still be summed up
+	// from its own goal and answer, without asking the model.
+	ShortSteps int `yaml:"short_steps"`
 	// WorkFolderDays is how long a task's work folder in a box is kept
 	// after nothing in it changed.
 	WorkFolderDays int `yaml:"work_folder_days"`
 }
 
+// ChatSettings are how a chat's rolling summary is kept.
+type ChatSettings struct {
+	// CompactAboveChars is the size of a chat's summary above which it is
+	// rewritten more compactly when Claw is idle.
+	CompactAboveChars int `yaml:"compact_above_chars"`
+}
+
 // KernelDefaults are the kernel's settings without a file.
 func KernelDefaults() KernelSettings {
 	return KernelSettings{
-		Guard: GuardSettings{RecentCalls: 5, RecentCallBytes: 500, QuestionBytes: 300_000},
-		Tools: ToolSettings{ListItems: 50, Images: 4, ReadLines: 400, ReadKB: 256, ListEntries: 200},
-		Tasks: TaskSettings{CutOffs: 3, ResultCalls: 500, ResultCheckChars: 6000, CompactionMemoryChars: 24000,
-			WorkFolderDays: 14},
+		Tasks:   TaskSettings{CutOffs: 3, ShortSteps: 2, WorkFolderDays: 14},
+		Chats:   ChatSettings{CompactAboveChars: 2400},
+		Catalog: CatalogSettings{DescriptionChars: 300},
 	}
 }
 

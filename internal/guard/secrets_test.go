@@ -136,17 +136,17 @@ func TestTheClassifierIsShownWhatTheTaskDidAndASecretsCallTheLastCallsToItsAbili
 	if secret.Words != "The login page is open; I type the password now." {
 		t.Errorf("the agent's words shown = %q", secret.Words)
 	}
+	// Every allowed call of the task to the ability, oldest first.
 	recent := secret.Recent
-	limits := config.KernelDefaults().Guard
-	if len(recent) != limits.RecentCalls {
-		t.Fatalf("recent calls = %+v, want the last %d", recent, limits.RecentCalls)
+	if len(recent) != 701 {
+		t.Fatalf("%d recent calls shown, want all 701", len(recent))
 	}
-	if recent[0].Args != `{"url":"https://bank.example/696"}` || recent[3].Args != `{"url":"https://bank.example/699"}` || !recent[3].OK {
-		t.Errorf("recent calls are not the last ones, oldest first: %+v", recent)
+	if recent[0].Args != `{"url":"https://bank.example/0"}` || recent[699].Args != `{"url":"https://bank.example/699"}` || !recent[699].OK {
+		t.Errorf("recent calls are not every one, oldest first: %+v … %+v", recent[0], recent[699])
 	}
-	last := recent[4]
-	if last.Tool != "browser.browser_type" || last.OK || len(last.Args) > limits.RecentCallBytes+len("…") || strings.Contains(last.Args, "hunter22") {
-		t.Errorf("the last call was not redacted and shortened: %+v", last)
+	last := recent[700]
+	if last.Tool != "browser.browser_type" || last.OK || strings.Contains(last.Args, "hunter22") {
+		t.Errorf("the last call was not redacted: %+v", last)
 	}
 
 	// A call without a secret gets no recent calls, and no words when
@@ -174,41 +174,15 @@ func TestEveryUseOfASecretIsAuditedWithoutItsValue(t *testing.T) {
 	}
 }
 
-// The kernel's settings say how many of the task's earlier calls the
-// classifier is shown for a call that carries a secret, how much of each,
-// and how long a question it is given whole. They are read on every call,
-// so a changed file reaches the next one.
-func TestTheKernelSettingsSetWhatTheClassifierIsShown(t *testing.T) {
-	f := newFixture(t, testPolicy)
-	limits := config.KernelDefaults()
-	limits.Guard.RecentCalls, limits.Guard.RecentCallBytes = 2, 20
-	settings := func() config.KernelSettings { return limits }
-	g, err := New(Options{RulesPath: f.rules, Judge: f.judge, Audit: f.audit, Settings: settings})
-	if err != nil {
-		t.Fatal(err)
-	}
-	lead := taskContext(Origin{TaskID: 1, Intent: []string{"sign in to the bank"}})
-	for i := range 4 {
-		g.Record(lead, Action{Tool: "browser.browser_navigate", Args: []byte(fmt.Sprintf(`{"url":"https://bank.example/%d/login"}`, i))},
-			Verdict{Allow: true, By: store.DecidedByClass}, Outcome{OK: true})
-	}
-	typed := Action{Tool: "browser.browser_type", Effect: Read, Args: []byte(`{"text":"${secret:login_bank.password}"}`),
-		Secrets: []SecretUse{bankLogin}, Destination: "tool:browser.browser_type"}
-	g.Decide(lead, typed)
-	recent := f.judge.asked[0].action.Recent
-	if len(recent) != 2 || !strings.HasPrefix(recent[1].Args, `{"url":"https://bank`) || len(recent[1].Args) > 20+len("…") {
-		t.Errorf("recent calls shown = %+v, want the last 2, each cut to 20 bytes", recent)
-	}
-	limits.Guard.RecentCalls = 3
-	g.Decide(lead, typed)
-	if recent := f.judge.asked[1].action.Recent; len(recent) != 3 {
-		t.Errorf("after the change, %d recent calls shown, want 3", len(recent))
-	}
-
+// The largest question the classifier is given is the input guard
+// (limits.input_tokens): a call over it is blocked unread.
+func TestTheClassifiersQuestionIsBoundedByTheInputGuard(t *testing.T) {
+	// The largest question is the input guard (limits.input_tokens).
 	fake := provider.NewFake(provider.Say(`{"verdict":"allow","reason":"asked for","cites":"message 1","quote":"reply to Ana"}`))
 	classifier, _ := classifierWith(t, fake)
-	limits.Guard.QuestionBytes = 1000
-	classifier.Settings = settings
+	cfg := config.Default()
+	cfg.Limits.InputTokens = 258 // 1000 bytes of text, as provider.TextBytes counts
+	classifier.Config = func() config.Config { return cfg }
 	args, _ := json.Marshal(map[string]any{"to": "ana@example.org", "body": strings.Repeat("x", 1000)})
 	judgement, err := classifier.Judge(context.Background(), Origin{Intent: []string{"reply to Ana"}}, Action{Tool: "post.send", Effect: External, Args: args})
 	if err != nil || judgement.Allow || !strings.Contains(judgement.Reason, "reads at most 1 KB") || len(fake.Requests()) != 0 {

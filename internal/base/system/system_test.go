@@ -103,15 +103,16 @@ func TestTasksAuditAndIssuesForADigest(t *testing.T) {
 	f.audit.Append(store.Call{Time: f.now.Add(-time.Hour), TaskID: done.ID, Tool: "cad.export", Effect: "local", Verdict: store.VerdictAllow, DecidedBy: store.DecidedByClass, OK: true})
 	f.audit.Append(store.Call{Time: f.now.Add(-time.Hour), TaskID: done.ID, WorkerID: 3, Tool: "mail.send", Effect: "external", Verdict: store.VerdictBlock, DecidedBy: store.DecidedByClassifier, Reason: "only a web page asked for this"})
 
-	today := f.call(t, "tasks", `{}`).Text()
+	today := f.call(t, "tasks", `{"since_hours":24}`).Text()
 	if !strings.Contains(today, "#1 [done] chat in villa") || !strings.Contains(today, "7 steps, $0.42: draw the ground floor → Drew the ground floor") {
 		t.Errorf("tasks = %q", today)
 	}
 	if strings.Contains(today, "morning-mail") {
-		t.Errorf("a task from 30 hours ago is in the default 24 hour window: %q", today)
+		t.Errorf("a task from 30 hours ago is in a 24 hour window: %q", today)
 	}
-	if week := f.call(t, "tasks", `{"since_hours":168}`).Text(); !strings.Contains(week, "jobs morning-mail") {
-		t.Errorf("a longer window = %q", week)
+	// Without a window, every task.
+	if all := f.call(t, "tasks", `{}`).Text(); !strings.Contains(all, "jobs morning-mail") || !strings.Contains(all, "draw the ground floor") {
+		t.Errorf("tasks without a window = %q", all)
 	}
 
 	blocks := f.call(t, "audit", `{"verdict":"block"}`).Text()
@@ -236,25 +237,23 @@ func TestOnlyTheToolsThatTouchTheChatAreMoreThanReading(t *testing.T) {
 	}
 }
 
-func TestTheSettingsFileChangesTheLimitsWithoutARestart(t *testing.T) {
+// The module has no settings: what its tools list is bounded only by the
+// call. A file that names one is not used, and its health says so.
+func TestTheSettingsFileHoldsNoLimits(t *testing.T) {
 	f := newFixture(t)
 	chat, _ := f.core.EnsureChat("telegram", "1", "villa")
 	for _, goal := range []string{"draw the ground floor", "draw the roof", "draw the garden"} {
 		f.core.CreateTask(store.Task{ChatID: chat.ID, Kind: store.KindChat, Goal: goal, Role: "default", Created: f.now.Add(-time.Hour)})
 	}
-	listed := func() int { return strings.Count(f.call(t, "tasks", `{}`).Text(), "- #") }
-	if n := listed(); n != 3 {
-		t.Fatalf("tasks listed %d", n)
-	}
+	listed := func(args string) int { return strings.Count(f.call(t, "tasks", args).Text(), "- #") }
 	os.WriteFile(f.settings, []byte("default: 2\n"), 0o644)
-	if n := listed(); n != 2 {
-		t.Errorf("tasks listed %d with default 2", n)
+	if n := listed(`{}`); n != 3 {
+		t.Errorf("tasks listed %d, want every one", n)
 	}
-	os.WriteFile(f.settings, []byte("default: 2\nmost: 1\n"), 0o644)
-	if n := listed(); n != 2 {
-		t.Errorf("a bad file replaced the last good settings: %d listed", n)
+	if n := listed(`{"limit":2}`); n != 2 {
+		t.Errorf("tasks listed %d with limit 2", n)
 	}
-	if health := strings.Join(f.system.SettingsHealth(), "\n"); !strings.Contains(health, "default is more than most") {
+	if health := strings.Join(f.system.SettingsHealth(), "\n"); !strings.Contains(health, `the file has no setting "default"`) {
 		t.Errorf("health = %q", health)
 	}
 }

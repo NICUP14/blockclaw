@@ -111,10 +111,9 @@ type Options struct {
 	// chat the result is posted in, "" when nothing is posted.
 	Finished func(ctx context.Context, task store.Task, failed, done bool, postedIn string) string
 	// Compacting, when set, is given the turns of a task that are about to
-	// be folded into a summary, as text with secrets scrubbed and cut to
-	// tasks.compaction_memory_chars of the kernel's settings. It must
-	// return at once: the task is waiting.
-	Compacting func(ctx context.Context, task store.Task, turns string)
+	// be folded into a summary, as text with secrets scrubbed, each part
+	// whole, oldest first. It must return at once: the task is waiting.
+	Compacting func(ctx context.Context, task store.Task, turns []string)
 	// Spent is told what every model call cost, for the budget.
 	Spent func(ctx context.Context, purpose, role string, result provider.Result)
 	// Report receives problems worth an issue.
@@ -162,6 +161,10 @@ type Engine struct {
 
 // settings returns the kernel's settings in force.
 func (e *Engine) settings() config.KernelSettings { return config.KernelSettingsOf(e.Settings) }
+
+// readBytes is the most one file read returns: the input guard
+// (limits.input_tokens), in bytes.
+func (e *Engine) readBytes() int { return provider.TextBytes(e.Config().Limits.InputTokens) }
 
 // run is the engine's handle on one running task.
 type run struct {
@@ -988,7 +991,7 @@ func (e *Engine) queuedStatus(chat store.Chat, task store.Task) string {
 	}
 	e.mu.Unlock()
 
-	line := onIt(task) + textutil.Or(textutil.FirstLine(task.Goal, 140), "the files you sent")
+	line := onIt(task) + textutil.Or(textutil.FirstLine(task.Goal, 0), "the files you sent")
 	if waiting := ahead - e.Config().Limits.Tasks + 1; waiting > 0 {
 		return fmt.Sprintf("%s\nQueued behind %d other task(s); %s shows the queue.", line, waiting, e.Messenger.CommandText(chat.Channel, "status"))
 	}

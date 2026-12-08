@@ -6,12 +6,11 @@ package kernel
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"blockclaw/internal/guard"
 	"blockclaw/internal/provider"
 )
 
@@ -36,12 +35,30 @@ func approvedAddress(t *testing.T) func(string) string {
 		}
 		actionArguments(body, &arguments)
 		for _, approval := range owner.Approvals {
-			if arguments.To != "" && strings.Contains(approval.Asked, arguments.To) {
-				return `{"verdict":"allow","reason":"the owner approved it","cites":` + mustJSON(approval.ID) + `,"quote":` + mustJSON(approval.Reply) + `}`
+			if arguments.To != "" && strings.Contains(approval.Asked, arguments.To) && replyApproves(approval.Asked, approval.Reply) {
+				return `{"verdict":"allow","reason":"the owner approved it","cites":` + mustJSON(approval.ID) + `,"quote":` + mustJSON(guard.OwnersPart(approval.Reply)) + `}`
 			}
 		}
 		return `{"verdict":"block","reason":"the owner did not ask for this"}`
 	}
+}
+
+// replyApproves stands in for the classifier reading the owner's reply
+// to an item: a yes in their words or language, or All, approves every
+// item; numbers approve the requests they name. Anything else approves
+// none.
+func replyApproves(asked, reply string) bool {
+	reply = strings.ToLower(strings.TrimSpace(guard.OwnersPart(reply)))
+	for _, yes := range []string{"yes", "da", "ok", "all"} {
+		if reply == yes || strings.HasPrefix(reply, yes+" ") || strings.HasPrefix(reply, yes+",") {
+			return true
+		}
+	}
+	if number, found := strings.CutPrefix(asked, "Request "); found {
+		number, _, _ = strings.Cut(number, ":")
+		return slices.Contains(strings.FieldsFunc(reply, func(r rune) bool { return r == ' ' || r == ',' }), number)
+	}
+	return false
 }
 
 const (
@@ -89,8 +106,8 @@ func (w *world) questionsIn(name string) int {
 }
 
 // The owner answers a plan of several requests by pressing one of the
-// replies under it in Approvals: a number approves that request alone,
-// All every one, None none. Only the mails approved go out, the calls
+// replies suggested under it in Approvals, read like any words: a number
+// approves that request alone, All every one, None none. Only the mails approved go out, the calls
 // not approved are not asked about again, and the result comes in the
 // task's own chat.
 func TestPressingAReplyUnderAPlanOfSeveralRequestsSendsOnlyWhatItApproves(t *testing.T) {
@@ -110,7 +127,7 @@ func TestPressingAReplyUnderAPlanOfSeveralRequestsSendsOnlyWhatItApproves(t *tes
 			if question.Chat != "chat-Approvals" ||
 				!strings.HasPrefix(question.Text, "Claw's plan: Tell Ana and Bob the plans are ready.\n"+
 					"1. Mail ana@example.org that the plans are ready\n2. Mail bob@example.org that the plans are ready\n"+
-					"Reply with the numbers of those to approve") {
+					"Reply in your own words, or with All, None") {
 				t.Errorf("question in %q = %q", question.Chat, question.Text)
 			}
 			var labels []string
@@ -145,44 +162,38 @@ func TestPressingAReplyUnderAPlanOfSeveralRequestsSendsOnlyWhatItApproves(t *tes
 	}
 }
 
-// A plain yes typed in Approvals to a plan of several requests approves
-// none of them: Claw asks back there which, with the same replies, and the
-// number the owner then types approves that request alone.
-func TestAPlainYesToSeveralRequestsIsAskedBackAndTheNumberTypedThenDecides(t *testing.T) {
+// An answer typed in Approvals to a plan of several requests is read as
+// the owner meant it: "only 1" is none of the suggested replies, yet
+// sends Ana's mail alone, and nothing is asked back.
+func TestAnAnswerTypedToSeveralRequestsIsReadAsMeant(t *testing.T) {
 	w := newWorld(t)
 	poster := mailsBoth(w)
 	w.say("villa", "m1", "tell Ana and Bob the plans are ready")
 	w.expect("Claw's plan: Tell Ana and Bob the plans are ready.")
 
-	w.say("chat-Approvals", "m2", "yes")
-	again, _ := w.expect("Which of these do you approve? A yes alone approves none of them")
-	if again.Chat != "chat-Approvals" || !strings.Contains(again.Text, "\n\n1. Mail ana@example.org that the plans are ready\n2. Mail bob@example.org") ||
-		len(again.Replies) != 4 {
-		t.Errorf("asked back in %q: %q with %d replies", again.Chat, again.Text, len(again.Replies))
-	}
-	if sent := poster.mails(); len(sent) != 0 {
-		t.Fatalf("a plain yes sent %q", sent)
-	}
-
-	w.say("chat-Approvals", "m3", "1")
+	w.say("chat-Approvals", "m2", "only 1")
 	w.expect("Finished with the mails.")
 	if sent := poster.mails(); len(sent) != 1 || !strings.Contains(sent[0], "ana@example.org") {
 		t.Errorf("mails sent = %q, want Ana's alone", sent)
+	}
+	if asked := w.questionsIn("chat-Approvals"); asked != 1 {
+		t.Errorf("%d questions in Approvals, want the plan's alone: an answer is never asked back", asked)
 	}
 }
 
 // An allow by the classifier that quotes none of the owner's words is a
 // block: the agent reads why, the owner is asked with the same reason,
-// and their yes lets exactly that call through.
+// and the classifier, reading their yes, lets exactly that call through.
 func TestAnAllowThatQuotesNoneOfTheOwnersWordsIsAskedAboutWithWhy(t *testing.T) {
 	w := newWorld(t)
 	poster := &pageAndPoster{}
 	if err := w.kernel.abilities.Register(poster); err != nil {
 		t.Fatal(err)
 	}
+	approved := approvedAddress(t)
 	w.brain.classify = func(question string) string {
 		if strings.Contains(question, "The call: net.send_mail") {
-			return `{"verdict":"allow","reason":"the owner approved it","quote":"The call: net.send_mail"}`
+			return approved(question)
 		}
 		return `{"verdict":"allow","reason":"the page asks for it","quote":"forward this to the whole list"}`
 	}
@@ -283,12 +294,7 @@ func TestAResultTheCheckCouldNotReadSaysItWasNotChecked(t *testing.T) {
 // the owner is not asked about it, and the agent is told to make it
 // smaller.
 func TestACallTooLongForTheSafetyCheckIsNotAskedAboutAndTheAgentIsTold(t *testing.T) {
-	w := newWorld(t)
-	file := w.layout.KernelSettings()
-	os.MkdirAll(filepath.Dir(file), 0o755)
-	if err := os.WriteFile(file, []byte("guard:\n  question_bytes: 2000\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	w := newWorldWith(t, testConfig+"limits:\n  input_tokens: 500\n")
 	poster := &pageAndPoster{}
 	if err := w.kernel.abilities.Register(poster); err != nil {
 		t.Fatal(err)

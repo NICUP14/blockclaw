@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -60,8 +61,9 @@ type agent struct {
 	catalogs map[string]string
 	// tokens counts what this context alone has used.
 	tokens int64
-	// limit is the most this context may use.
-	limit int64
+	// used is the size of the last request and its answer, in tokens, as
+	// the model counted them: what the next request starts from (fit).
+	used int
 	// retried is set once a block of the lead's was offered its one
 	// retry; until the owner is asked, a block after it waits for the
 	// plan, or goes to the owner when made again (settleBlocked).
@@ -101,8 +103,8 @@ type agent struct {
 	// waitingReason the agent's words beside them (settleBlocked).
 	waiting       []contract.Blocked
 	waitingReason string
-	// plan is the plan the owner approved last in this run, as they read
-	// it; planAnswer is their answer about a plan in this step.
+	// plan is the plan the owner answered about last in this run, as
+	// they read it; planAnswer is their answer about a plan in this step.
 	plan       string
 	planAnswer *planAnswer
 }
@@ -220,7 +222,6 @@ func (a *agent) prepare(ctx context.Context) error {
 	if err := e.ownerWords(*task, &a.origin); err != nil {
 		return err
 	}
-	a.limit = int64(e.Config().Limits.TaskTokens)
 
 	var err error
 	if state.prefix, err = e.Builder.Prefix(false); err != nil {
@@ -483,9 +484,9 @@ func (a *agent) finalAnswer(ctx context.Context, response provider.Result) (*end
 	}
 	fill, refused := a.checkMessage(ctx, outcome.Text)
 	if refused != nil && refused.Blocked != nil {
-		// Asked and allowed, the message is checked again with the
+		// Asked and answered, the message is checked again with the
 		// owner's answer among their words.
-		if allowed, _ := a.askAbout(ctx, *refused.Blocked); allowed {
+		if replied, _ := a.askAbout(ctx, *refused.Blocked); replied {
 			fill, refused = a.checkMessage(ctx, outcome.Text)
 		}
 	}
@@ -727,6 +728,8 @@ func (a *agent) ask(ctx context.Context, purpose string, extra ...provider.Messa
 	}
 
 	e.Spent(callCtx, purpose, a.role, result)
+	usage := result.Usage
+	a.used = int(usage.Input + usage.CacheRead + usage.CacheWrite + usage.Output)
 	fresh := result.Usage.Fresh()
 	a.tokens += fresh
 	a.state.spent.Add(fresh)
@@ -767,11 +770,50 @@ func (a *agent) runTools(ctx context.Context, calls []provider.Block, reason str
 		group.Wait()
 	}
 	a.settleBlocked(ctx, results, reason)
+	a.fit(results)
 	blocks := make([]provider.Block, len(calls))
 	for i, call := range calls {
 		blocks[i] = provider.ToolResult(call.ToolID, results[i].IsError, results[i].Blocks...)
 	}
 	return blocks
+}
+
+// fit hands the results of one step over whole, unless one read from
+// outside is larger than the input guard (config.yaml,
+// limits.input_tokens) or the step's
+// results would not fit in what is left of the context of the role's
+// models (models). Then each text that does not fit is saved whole in the
+// task's results folder and the model gets as much of its beginning as
+// fits, with the file's path; an image that does not fit is left out, and
+// the model told so.
+func (a *agent) fit(results []contract.Result) {
+	e := a.state.engine
+	cfg := e.Config()
+	left := cfg.InputRoom(a.role) - a.used
+	for i := range results {
+		budget := min(cfg.Limits.InputTokens, left)
+		if results[i].Refusal {
+			// A block's message is the kernel's, about the agent's own
+			// call, not text from outside: only the room bounds it.
+			budget = left
+		}
+		for j, block := range results[i].Blocks {
+			tokens := provider.EstimateTokens([]provider.Block{block})
+			if tokens > budget {
+				switch block.Type {
+				case provider.BlockText:
+					dir := filepath.Join(e.Layout.TaskDir(a.state.task.ID), "results")
+					block = provider.Text(contract.Spill(dir, block.Text, provider.TextBytes(budget)))
+				case provider.BlockImage:
+					block = provider.Text("[An image was left out: the result is too big to read at once (limits.input_tokens in config.yaml, or what is left of the context). Ask for fewer images.]")
+				}
+				results[i].Blocks[j] = block
+				tokens = provider.EstimateTokens([]provider.Block{block})
+			}
+			budget -= tokens
+			left -= tokens
+		}
+	}
 }
 
 // compactIfNeeded replaces a context that has grown past the recent-turns
@@ -799,7 +841,11 @@ func (a *agent) compactIfNeeded(ctx context.Context) error {
 		a.state.mu.Unlock()
 		// The opening (the chat, memory, the goal) is not a turn: it is
 		// built afresh and comes back after the compaction.
-		e.Compacting(ctx, task, e.Redact(turnsText(a.messages[1:], e.settings().Tasks.CompactionMemoryChars)))
+		turns := turnsText(a.messages[1:])
+		for i := range turns {
+			turns[i] = e.Redact(turns[i])
+		}
+		e.Compacting(ctx, task, turns)
 	}
 
 	var first provider.Message
@@ -813,34 +859,24 @@ func (a *agent) compactIfNeeded(ctx context.Context) error {
 	return a.replaceStored()
 }
 
-// turnsText writes a conversation as plain text for a reader: what was
-// said, which tools were called with what, and what they answered, each
-// part cut short. Past limit the oldest turns are left out.
-func turnsText(messages []provider.Message, limit int) string {
-	const partChars = 1500
+// turnsText writes a conversation as plain text for a reader, oldest
+// first: what was said, which tools were called with what, and what they
+// answered, each part whole.
+func turnsText(messages []provider.Message) []string {
 	var parts []string
 	for _, message := range messages {
 		for _, block := range message.Blocks {
-			var part string
 			switch block.Type {
 			case provider.BlockText:
-				part = string(message.Role) + ": " + textutil.Clip(strings.TrimSpace(block.Text), partChars)
+				parts = append(parts, string(message.Role)+": "+strings.TrimSpace(block.Text))
 			case provider.BlockToolUse:
-				part = "tool call " + block.ToolName + " " + textutil.Clip(string(block.Input), partChars)
+				parts = append(parts, "tool call "+block.ToolName+" "+string(block.Input))
 			case provider.BlockToolResult:
-				part = "tool result: " + textutil.Clip(strings.TrimSpace(provider.Message{Blocks: block.Content}.Text()), partChars)
-			default:
-				continue
+				parts = append(parts, "tool result: "+strings.TrimSpace(provider.Message{Blocks: block.Content}.Text()))
 			}
-			parts = append(parts, part)
 		}
 	}
-	size, from := 0, len(parts)
-	for from > 0 && size+len(parts[from-1])+2 <= limit {
-		from--
-		size += len(parts[from]) + 2
-	}
-	return strings.Join(parts[from:], "\n\n")
+	return parts
 }
 
 // showProgress updates the lead's status message.
@@ -876,7 +912,7 @@ func (s *taskState) progressText(step int) string {
 		parts = append(parts, fmt.Sprintf("%d worker(s)", working))
 	}
 	parts = append(parts, elapsed(s.engine.Now().Sub(task.Started)), fmt.Sprintf("$%.2f", task.CostUSD))
-	return onIt(task) + textutil.FirstLine(task.Goal, 140) + "\nWorking · " + strings.Join(parts, " · ")
+	return onIt(task) + textutil.FirstLine(task.Goal, 0) + "\nWorking · " + strings.Join(parts, " · ")
 }
 
 // saveProgress stores the counters of a completed step.
@@ -956,10 +992,6 @@ func (e *Engine) crashed(ctx context.Context, taskID int64, crash any) {
 	}
 	e.Messenger.EndStatus(ctx, to, taskID, "Stopped with a problem")
 }
-
-// shortTaskSteps is how many steps a task may take and still be summed
-// up from its own goal and answer, without asking the model.
-const shortTaskSteps = 2
 
 // readInstructions reads a prompt file that is sent to the model as it
 // is, trimmed; an empty one is an error.

@@ -31,7 +31,7 @@ func (m *fakeMemory) background(chat string) string {
 	return strings.Join(parts, "\n\n")
 }
 
-func (m *fakeMemory) recall(query string, _ int) []contract.Recalled {
+func (m *fakeMemory) recall(query string) []contract.Recalled {
 	m.asked = query
 	if len(m.lines) == 0 {
 		return nil

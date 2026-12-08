@@ -54,7 +54,7 @@ const listSchema = `{
 		"limit": {
 			"type": "integer",
 			"minimum": 1,
-			"description": "Maximum number of issues to return; without it, a default number, and never more than a set most."
+			"description": "Maximum number of issues to return; without it, all."
 		},
 		"since_hours": {
 			"type": "number",
@@ -154,14 +154,6 @@ func (l *Log) toolList(raw json.RawMessage) (string, error) {
 	default:
 		return "", toolcall.Problemf("unknown status %q: use open, fixed or ignored", args.Status)
 	}
-	limits := l.limits().List
-	switch {
-	case args.Limit <= 0:
-		args.Limit = limits.Default
-	case args.Limit > limits.Most:
-		args.Limit = limits.Most
-	}
-
 	filter := Filter{Status: args.Status, Limit: args.Limit}
 	if args.SinceHours != nil {
 		filter.Since = time.Now().Add(-time.Duration(*args.SinceHours * float64(time.Hour)))

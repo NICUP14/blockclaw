@@ -444,7 +444,7 @@ func planRepository(request InstallRequest) (*mcpPlan, error) {
 		}
 		commit := strings.TrimSpace(printed)
 		if !validCommit.MatchString(commit) {
-			return "", "", fmt.Errorf("git rev-parse printed %q, not a commit", textutil.OneLine(commit, 80))
+			return "", "", fmt.Errorf("git rev-parse printed %q, not a commit", textutil.Flatten(commit))
 		}
 		return commit, withGiven(repositorySteps(root, address, commit), request.Steps), nil
 	}
@@ -470,7 +470,7 @@ func draftManifest(request InstallRequest, name string) (*Manifest, error) {
 	if !ValidName(name) {
 		return nil, fmt.Errorf("cannot use %q as an ability name; pass name explicitly", name)
 	}
-	description := textutil.OneLine(request.Description, 160)
+	description := textutil.Flatten(request.Description)
 	if description == "" {
 		description = "Tools from " + request.Source
 	}
@@ -523,7 +523,7 @@ func (s *Service) runIn(box string) runner {
 			return "", err
 		}
 		if output.ExitCode != 0 {
-			return "", fmt.Errorf("%s failed: %s", argv[0], textutil.OneLine(string(output.Stderr)+string(output.Stdout), 400))
+			return "", fmt.Errorf("%s failed: %s", argv[0], textutil.Flatten(string(output.Stderr)+string(output.Stdout)))
 		}
 		return string(output.Stdout), nil
 	}
@@ -541,7 +541,7 @@ func (s *Service) prepareBox(name string, internet bool, description string, giv
 	if s.reserved(name) {
 		return false, fmt.Errorf("%q is the name of an ability built into Claw; choose another name for the box", name)
 	}
-	file := boxFile{InstanceSpec: DefaultInstanceSpec(), Contract: Contract{Description: textutil.OneLine(description, 0)}}
+	file := boxFile{InstanceSpec: DefaultInstanceSpec(), Contract: Contract{Description: textutil.Flatten(description)}}
 	file.Internet = internet
 	if given != nil {
 		file = *given

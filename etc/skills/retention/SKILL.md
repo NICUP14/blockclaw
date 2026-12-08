@@ -10,7 +10,7 @@ Run by the scheduled retention job. Results in a task's `out/` folder stay; ever
 ## Steps
 
 1. Load this skill; it tells you where its script is.
-2. Find the tasks that are not finished: `system.tasks` with `since_hours` 1440 and `limit` 200, and note the numbers of those queued, running or waiting.
+2. Find the tasks that are not finished: `system.tasks` with `since_hours` 1440, and note the numbers of those queued, running or waiting.
 3. Run the script with the `shell` tool in the `home` box (`box` `home`), the one box that may change the workspace, giving it those numbers. The skill's folder is read-only, so copy the script into the work folder the command starts in and run the copy:
 
        cp <skill folder>/scripts/retention.sh . && KEEP_TASKS="<numbers, separated by spaces>" bash retention.sh

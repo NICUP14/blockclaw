@@ -519,7 +519,7 @@ func (s *Service) shellRun(ctx context.Context, argv []string, timeout time.Dura
 		return "", err
 	}
 	if output.ExitCode != 0 {
-		return "", fmt.Errorf("%s failed: %s", argv[0], textutil.OneLine(string(output.Stderr)+string(output.Stdout), 400))
+		return "", fmt.Errorf("%s failed: %s", argv[0], textutil.Flatten(string(output.Stderr)+string(output.Stdout)))
 	}
 	return string(output.Stdout), nil
 }

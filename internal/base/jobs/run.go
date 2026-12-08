@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -297,7 +298,8 @@ func judgedOn(job Job) []string {
 
 // runCheck runs a job's check and returns its output. Each call is made as
 // a run of the job: limited to reading, and judged against what the
-// job's runs are (judgedOn).
+// job's runs are (judgedOn), with its arguments filled in from the
+// notebook's (arguments.go).
 func (j *Jobs) runCheck(ctx context.Context, job Job) (string, error) {
 	origin := guard.Origin{Chat: job.Chat, Intent: judgedOn(job), ReadOnly: true, Module: Name, Label: job.Name}
 	var parts []string
@@ -305,16 +307,33 @@ func (j *Jobs) runCheck(ctx context.Context, job Job) (string, error) {
 		if err := j.host.Looks(call); err != nil {
 			return "", fmt.Errorf("%s cannot be checked: %w", call.Tool, err)
 		}
+		filled, err := fillArguments(call.Args, notebookArguments(job.Notebook))
+		if err != nil {
+			return "", fmt.Errorf("%s cannot be checked: its arguments: %w", call.Tool, err)
+		}
+		call.Args = filled
 		result, err := j.host.Call(ctx, origin, call)
 		if err != nil {
 			return "", fmt.Errorf("%s failed: %w", call.Tool, err)
 		}
 		if result.IsError {
-			return "", fmt.Errorf("%s failed: %s", call.Tool, textutil.FirstLine(result.Text(), j.limits().Check.ErrorChars))
+			return "", fmt.Errorf("%s failed: %s", call.Tool, strings.TrimSpace(result.Text()))
 		}
 		parts = append(parts, fmt.Sprintf("## %s\n%s", call.Tool, result.Text()))
 	}
-	return textutil.Clip(strings.Join(parts, "\n\n"), j.limits().Check.OutputChars), nil
+	// Past the input guard, as for a task's tool results: saved whole
+	// where a run can read it, the beginning shown. Each job keeps only
+	// its latest such output: the earlier ones go, unless a run of the
+	// job, which may still read one, is going.
+	output := strings.Join(parts, "\n\n")
+	if most := j.host.InputBytes(); len(output) > most {
+		dir := filepath.Join(j.host.Workspace(), "checks", job.Name)
+		if _, running := j.runningSince(job.Name); !running {
+			os.RemoveAll(dir)
+		}
+		output = contract.Spill(dir, output, most)
+	}
+	return output, nil
 }
 
 // retryBrokenCheck files a check that does not work, and says whether a

@@ -127,7 +127,7 @@ func TestABareClaimStaysBlockedAndTheSecondBlockGoesToTheOwner(t *testing.T) {
 			return use(toolShell, shellOne)
 		case strings.Contains(last, "was not allowed"):
 			return saying("The owner agreed to this earlier.", toolShell, shellOne)
-		case strings.Contains(last, "The owner said no"):
+		case strings.HasPrefix(last, "The owner answered: no\n"):
 			return say("I did not remove old/one.")
 		}
 		return say("unexpected turn: " + call.last())
@@ -165,7 +165,7 @@ func TestAFixedCallIsJudgedAsANewCallAndHasNoRetryOfItsOwn(t *testing.T) {
 		switch last := call.last(); {
 		case call.turns() == 0:
 			return use(toolShell, `{"cmd":"rm -r old"}`)
-		case strings.Contains(last, "The owner said no"):
+		case strings.HasPrefix(last, "The owner answered: no\n"):
 			return say("I removed nothing.")
 		case strings.Contains(last, "was not allowed"):
 			return use(toolShell, fixed)
@@ -210,7 +210,7 @@ func TestARetryThatPassesNoLongerWaitsForThePlan(t *testing.T) {
 			return saying(`You asked me to "tidy up the old build", and old/one is part of it.`, toolShell, shellOne)
 		case last == "ran rm old/one":
 			return use(toolShell, shellTwo)
-		case strings.Contains(last, "The owner said no"):
+		case strings.HasPrefix(last, "The owner answered: no\n"):
 			return say("Removed old/one only.")
 		}
 		return say("unexpected turn: " + call.last())
@@ -253,7 +253,7 @@ func TestAFixedRetryThatPassesNoLongerWaitsForThePlan(t *testing.T) {
 			return use(toolShell, shellOne)
 		case last == "ran rm old/one":
 			return use(toolReport, `{"kind":"plan","text":"Write a note on what was removed.\n1. note.txt: says old/one is gone"}`)
-		case strings.Contains(last, "The owner said no"):
+		case strings.HasPrefix(last, "The owner answered: no\n"):
 			return say("Removed old/one only.")
 		}
 		return say("unexpected turn: " + call.last())

@@ -40,10 +40,16 @@ func (h *Host) removeUnknownKeys(destination, shown string, shipped []byte) (boo
 	if err := yaml.Unmarshal(existing, &document); err != nil {
 		return false, nil
 	}
-	if len(known.Content) == 0 || len(document.Content) == 0 {
+	if len(document.Content) == 0 {
 		return false, nil
 	}
-	removed := dropUnknown(document.Content[0], known.Content[0], "")
+	// A shipped file of comments alone is a module with no settings: none
+	// of the owner's keys is known.
+	knownKeys := &yaml.Node{Kind: yaml.MappingNode}
+	if len(known.Content) > 0 {
+		knownKeys = known.Content[0]
+	}
+	removed := dropUnknown(document.Content[0], knownKeys, "")
 	if len(removed) == 0 {
 		return false, nil
 	}

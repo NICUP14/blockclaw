@@ -61,8 +61,27 @@ func (m *Memory) TaskEnded(_ context.Context, task contract.TaskEnd) string {
 func (m *Memory) Idle(context.Context) { m.queue(chore{Idle: true}) }
 
 // BeforeCompaction implements contract.CompactionListener.
+// It keeps the newest of the turns that fit the input guard
+// (Host.InputBytes), each whole: one too big for what is left is skipped,
+// and older ones still go in.
 func (m *Memory) BeforeCompaction(_ context.Context, turns contract.Compaction) {
-	if len(strings.TrimSpace(turns.Turns)) >= m.limits().Keep.LeastChars {
+	limits := m.limits().Keep
+	most := m.host.InputBytes()
+	var kept []string
+	size := 0 // of the kept turns joined, as keep shows them
+	for i := len(turns.Turns) - 1; i >= 0; i-- {
+		needed := len(turns.Turns[i])
+		if len(kept) > 0 {
+			needed += len(turnsSeparator)
+		}
+		if size+needed <= most {
+			kept = append(kept, turns.Turns[i])
+			size += needed
+		}
+	}
+	slices.Reverse(kept)
+	turns.Turns = kept
+	if size >= limits.LeastChars {
 		m.queue(chore{Compaction: &turns})
 	}
 }

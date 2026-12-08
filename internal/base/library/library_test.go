@@ -268,7 +268,7 @@ func TestOutlineSearchReadRemove(t *testing.T) {
 
 	// Without diacritics, in another case, and across documents.
 	got := f.ok("search", args{"query": "CIMENTACION hormigon"})
-	wantHit := "autorizacion.md#3 — Licencia de obra > 1. Cimentación\n  ## 1. Cimentación La cimentación se ejecuta con hormigón HA-25, a una profundidad de 1,20 m."
+	wantHit := "autorizacion.md#3 — Licencia de obra > 1. Cimentación\n## 1. Cimentación\n\nLa cimentación se ejecuta con hormigón HA-25, a una profundidad de 1,20 m."
 	if got != wantHit {
 		t.Errorf("search =\n%s\nwant\n%s", got, wantHit)
 	}
@@ -279,7 +279,7 @@ func TestOutlineSearchReadRemove(t *testing.T) {
 	if only := f.ok("search", args{"query": "cimentacion", "document": "contract.txt"}); !strings.HasPrefix(only, "contract.txt#1") || strings.Contains(only, "autorizacion") {
 		t.Errorf("search in one document = %q", only)
 	}
-	if got := f.ok("search", args{"query": "cimentacion", "limit": 1}); strings.Count(got, "\n") != 1 {
+	if got := f.ok("search", args{"query": "cimentacion", "limit": 1}); strings.Count(got, " — ") != 1 {
 		t.Errorf("search with limit 1 = %q, want one hit", got)
 	}
 
@@ -394,7 +394,7 @@ func presupuesto(chapters int) (markdown string, marked string) {
 	return doc.String(), "Cap. 37 Obras de la categoría 37 > 37.2 Partidas del presupuesto"
 }
 
-func TestLargeDocumentIsReachedOneSectionAtATime(t *testing.T) {
+func TestALargeDocumentIsReadByItsHeadingsEachSectionWhole(t *testing.T) {
 	f := newFixture(t)
 	const chapters = 40
 	markdown, marked := presupuesto(chapters)
@@ -407,58 +407,38 @@ func TestLargeDocumentIsReachedOneSectionAtATime(t *testing.T) {
 		t.Errorf("add replied %q, want the size in characters", added)
 	}
 
-	// The term that occurs in one article leads straight to it.
+	// The term that occurs in one article leads straight to it, and the
+	// search shows that article's whole text.
 	found := f.ok("search", args{"query": "impermeabilizacion"})
-	first, excerpt, _ := strings.Cut(found, "\n")
+	first, body, _ := strings.Cut(found, "\n")
 	id, label, _ := strings.Cut(first, " — ")
-	if !strings.HasPrefix(label, "Presupuesto general > "+marked) {
-		t.Fatalf("search led to %q, want a part of %q", label, marked)
+	if label != "Presupuesto general > "+marked {
+		t.Fatalf("search led to %q, want %q", label, marked)
 	}
-	if strings.Count(found, "\n") != 1 {
-		t.Errorf("search returned more than the one section holding the term:\n%s", found)
-	}
-	if !strings.Contains(excerpt, "Impermeabilización bituminosa") || utf8.RuneCountInString(excerpt) > Defaults().Search.SnippetChars+10 {
-		t.Errorf("the excerpt is %q, want about %d characters around the match", excerpt, Defaults().Search.SnippetChars)
+	if !strings.Contains(body, "Impermeabilización bituminosa en dos capas") || strings.Count(body, "| m3 |") != 90 {
+		t.Errorf("the search did not show the whole article: %d rows", strings.Count(body, "| m3 |"))
 	}
 
+	// A section is everything under its heading, whole.
 	section := f.ok("read", args{"section": id})
-	if !strings.Contains(section, "Impermeabilización bituminosa en dos capas") {
-		t.Errorf("section %s does not hold the term it was found by", id)
-	}
-	if n := utf8.RuneCountInString(section); n > Defaults().Documents.SectionChars+200 {
-		t.Errorf("read returned %d characters, want at most about %d", n, Defaults().Documents.SectionChars)
+	if !strings.Contains(section, "Impermeabilización bituminosa en dos capas") || strings.Count(section, "| m3 |") != 90 {
+		t.Errorf("section %s is not the whole article: %d rows", id, strings.Count(section, "| m3 |"))
 	}
 
-	// A long outline shows chapters, not every article, and says so.
+	// The outline shows every heading.
 	outline := f.ok("outline", args{"document": "presupuesto.pdf"})
-	if !strings.Contains(outline, "\n  #2 Cap. 1 Obras de la categoría 1\n") || strings.Contains(outline, "Partidas del presupuesto") ||
-		!strings.Contains(outline, "only the top 2 heading levels are shown") {
+	if !strings.Contains(outline, "\n  #2 Cap. 1 Obras de la categoría 1\n") || strings.Count(outline, "Partidas del presupuesto") != 4*chapters {
 		t.Errorf("outline of a long document:\n%s", clip(outline))
 	}
-	if lines := strings.Count(outline, "\n") + 1; lines != chapters+3 {
-		t.Errorf("the outline has %d lines, want the header, the title, %d chapters and the note", lines, chapters)
-	}
 
-	// Whatever is asked, no answer comes anywhere near the whole document.
-	answers := map[string]string{
-		"add": added, "search": found, "read": section, "outline": outline,
-		"list":         f.ok("list", nil),
-		"broad search": f.ok("search", args{"query": "hormigon encofrado obra", "limit": 20}),
-		"first":        f.ok("read", args{"section": "presupuesto.pdf#1"}),
-	}
-	for name, answer := range answers {
-		if n := utf8.RuneCountInString(answer); n > 2*Defaults().Documents.SectionChars {
-			t.Errorf("%s returned %d characters of a %d-character document", name, n, utf8.RuneCountInString(markdown))
-		}
-	}
-
-	// Every section respects the limit, and together they hold the document.
-	var count, longest int
-	if err := f.db.QueryRow("SELECT COUNT(*), MAX(LENGTH(body)) FROM sections").Scan(&count, &longest); err != nil {
+	// The sections are the headings: one per heading, together the whole
+	// document.
+	var count int
+	if err := f.db.QueryRow("SELECT COUNT(*) FROM sections").Scan(&count); err != nil {
 		t.Fatal(err)
 	}
-	if longest > Defaults().Documents.SectionChars || count < len(markdown)/Defaults().Documents.SectionChars {
-		t.Errorf("%d sections, the longest of %d characters; want all within %d", count, longest, Defaults().Documents.SectionChars)
+	if want := 1 + chapters*5; count != want {
+		t.Errorf("%d sections, want %d, one per heading", count, want)
 	}
 }
 
@@ -469,7 +449,7 @@ func TestOutlineOfSplitAndFlatDocuments(t *testing.T) {
 		{Ordinal: 2, Level: 2, Heading: "Chapter", Parts: 1},
 		{Ordinal: 3, Level: 4, Heading: "Long article", Parts: 3},
 		{Ordinal: 6, Level: 2, Heading: "Next", Parts: 1},
-	}, Defaults().Outline.Headings, Defaults().Outline.Levels)
+	})
 	want := strings.Join([]string{
 		`d.md: 9 sections, 100 characters. Read one with section "d.md#N".`,
 		"#1 d.md",
@@ -482,38 +462,14 @@ func TestOutlineOfSplitAndFlatDocuments(t *testing.T) {
 		t.Errorf("outline =\n%s\nwant\n%s", got, want)
 	}
 
-	// A document of hundreds of same-level headings cannot be reduced to
-	// its top levels; the list is cut instead.
+	// Every heading is listed, however many.
 	var flat []outlineEntry
 	for i := 1; i <= 500; i++ {
 		flat = append(flat, outlineEntry{Ordinal: i, Level: 3, Heading: fmt.Sprintf("Article %d", i), Parts: 1})
 	}
-	got = formatOutline(document{Name: "flat.md", Sections: 500}, flat, Defaults().Outline.Headings, Defaults().Outline.Levels)
-	if strings.Count(got, "\n#") != Defaults().Outline.Headings || !strings.Contains(got, "300 more headings are not shown") || strings.Contains(got, "Article 201\n") {
-		t.Errorf("flat outline has %d entries:\n%s", strings.Count(got, "\n#"), clip(got))
-	}
-}
-
-func TestExcerpt(t *testing.T) {
-	long := strings.Repeat("relleno ", 100) + "Impermeabilización bituminosa " + strings.Repeat("compactación ", 100)
-	cases := []struct {
-		name     string
-		body     string
-		words    []string
-		contains string
-		prefix   string
-	}{
-		{"short body is shown whole", "## Título\n\nuna   línea", []string{"linea"}, "## Título una línea", "## Título"},
-		{"the window follows the match", long, []string{"impermeabilizacion"}, "Impermeabilización bituminosa compactación", "…relleno"},
-		{"the earliest word wins", long, []string{"compactacion", "bituminosa"}, "bituminosa", "…"},
-		{"no match in the text shows the start", long, []string{"absent"}, "relleno relleno", "relleno"},
-		{"a match inside one endless word", strings.Repeat("x", 500) + "needle" + strings.Repeat("y", 500), []string{"needle"}, "needle", "…x"},
-	}
-	for _, c := range cases {
-		got := excerpt(c.body, c.words, Defaults().Search.SnippetChars)
-		if !strings.Contains(got, c.contains) || !strings.HasPrefix(got, c.prefix) || utf8.RuneCountInString(got) > Defaults().Search.SnippetChars+2 || strings.Contains(got, "\n") {
-			t.Errorf("%s: excerpt = %q", c.name, got)
-		}
+	got = formatOutline(document{Name: "flat.md", Sections: 500}, flat)
+	if strings.Count(got, "\n#") != 500 {
+		t.Errorf("flat outline has %d entries, want 500", strings.Count(got, "\n#"))
 	}
 }
 

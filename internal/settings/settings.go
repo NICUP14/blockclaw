@@ -271,7 +271,11 @@ func (d *decoder) mapping(node *yaml.Node, group reflect.Value, prefix string) {
 		name, value := node.Content[i].Value, node.Content[i+1]
 		index, known := fields[name]
 		if !known {
-			d.fail(node.Content[i], "%s has no setting %q; its settings are %s", what, name, strings.Join(names, ", "))
+			if len(names) == 0 {
+				d.fail(node.Content[i], "%s has no setting %q; it has no settings", what, name)
+			} else {
+				d.fail(node.Content[i], "%s has no setting %q; its settings are %s", what, name, strings.Join(names, ", "))
+			}
 			continue
 		}
 		field := group.Field(index)

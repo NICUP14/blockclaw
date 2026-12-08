@@ -63,19 +63,22 @@ func TestShippedConfigMatchesTheDefaults(t *testing.T) {
 		}
 	}
 	shipped.Features = defaults.Features
-	// The models' prices live only in the file: it prices every model a
-	// role names, and the defaults have none.
-	if len(defaults.Prices) != 0 {
-		t.Errorf("config.Default() has prices %v; they belong only in etc/config.yaml", defaults.Prices)
+	// The models' prices and sizes live only in the file: it prices and
+	// sizes every model a role names, and the defaults have neither.
+	if len(defaults.Prices) != 0 || len(defaults.Models) != 0 {
+		t.Errorf("config.Default() has prices %v and sizes %v; they belong only in etc/config.yaml", defaults.Prices, defaults.Models)
 	}
 	for _, models := range defaults.Roles {
 		for _, model := range models {
 			if _, ok := shipped.Prices[model]; !ok {
 				t.Errorf("etc/config.yaml has no price for %s", model)
 			}
+			if _, ok := shipped.Models[model]; !ok {
+				t.Errorf("etc/config.yaml has no sizes for %s", model)
+			}
 		}
 	}
-	shipped.Prices = defaults.Prices
+	shipped.Prices, shipped.Models = defaults.Prices, defaults.Models
 	if !reflect.DeepEqual(shipped, defaults) {
 		t.Errorf("etc/config.yaml and config.Default() differ:\nfile:     %+v\ndefaults: %+v", shipped, defaults)
 	}

@@ -28,8 +28,6 @@ var baseScript string
 const (
 	// recipeTimeout bounds one recipe script; installs download a lot.
 	recipeTimeout = 45 * time.Minute
-	// recipeTail is how much of a failed script's output is reported.
-	recipeTail = 2000
 )
 
 // buildLocks serialises builds of the same box.
@@ -256,7 +254,7 @@ func (s *Service) isBuilt(ctx context.Context, box *Box) (bool, error) {
 		return false, nil
 	}
 	return false, fmt.Errorf("checking whether the %s instance is built: cat exited with status %d: %s",
-		box.Name, output.ExitCode, tail(string(output.Stderr), 200))
+		box.Name, output.ExitCode, strings.TrimSpace(string(output.Stderr)))
 }
 
 // build runs the base script, the box's recipe and its runtime steps
@@ -416,7 +414,7 @@ func (s *Service) runScriptWith(ctx context.Context, box, label, script string, 
 	}
 	if output.ExitCode != 0 {
 		return fmt.Errorf("%s in %s failed with exit status %d:\n%s", label, box, output.ExitCode,
-			tail(string(output.Stdout)+string(output.Stderr), recipeTail))
+			strings.TrimSpace(string(output.Stdout)+string(output.Stderr)))
 	}
 	return nil
 }
@@ -429,14 +427,6 @@ func envFile(env map[string]string) string {
 		b.WriteString(key + "=" + env[key] + "\n")
 	}
 	return b.String()
-}
-
-func tail(text string, limit int) string {
-	text = strings.TrimSpace(text)
-	if len(text) <= limit {
-		return text
-	}
-	return "…" + text[len(text)-limit:]
 }
 
 // Rebuild recreates a box's instance from its recipe. This is also

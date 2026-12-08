@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -85,19 +86,13 @@ func TestAnUnansweredQuestionAboutSeveralRequestsStopsTheTaskUnlessItHasADefault
 	}
 }
 
-// What the owner picks of a question's several requests is what the task
-// is told: every request, none, or only those picked.
-func TestTheTaskIsToldWhichOfItsRequestsTheOwnerPicked(t *testing.T) {
-	for _, c := range []struct {
-		answer, told string
-		approved     int
-	}{
-		{"All", "The owner approved: 1. Remove old/one; 2. Remove old/two\nNothing has run yet.", 2},
-		{"2 and 1", "The owner approved: 1. Remove old/one; 2. Remove old/two\nNothing has run yet.", 2},
-		{"None", "The owner said no. Nothing asked about was done.", 0},
-		{"2", "The owner approved only: 2. Remove old/two\nNothing else asked about is approved, and nothing has run yet.", 1},
-	} {
-		t.Run(c.answer, func(t *testing.T) {
+// The task is told the owner's answer to a question about several
+// requests in their own words, whatever they are, and the answer is
+// recorded against each request: what it approves is the classifier's to
+// read.
+func TestTheTaskIsToldTheOwnersAnswerAboutItsRequests(t *testing.T) {
+	for _, answer := range []string{"All", "2 and 1", "None", "2", "doar a doua"} {
+		t.Run(answer, func(t *testing.T) {
 			f := newFixture(t)
 			f.model.answer = func(call modelCall) (provider.Response, error) {
 				if call.turns() == 0 {
@@ -108,14 +103,14 @@ func TestTheTaskIsToldWhichOfItsRequestsTheOwnerPicked(t *testing.T) {
 			f.start()
 			task := f.submit("tidy up the old build")
 			f.await(task.ID, store.TaskWaiting)
-			if err := f.engine.Continue(context.Background(), task.ID, c.answer, nil); err != nil {
+			if err := f.engine.Continue(context.Background(), task.ID, answer, nil); err != nil {
 				t.Fatal(err)
 			}
-			if done := f.await(task.ID, store.TaskDone); done.Result != c.told {
-				t.Errorf("the task was told %q, want %q", done.Result, c.told)
+			if done := f.await(task.ID, store.TaskDone); done.Result != "The owner answered: "+answer {
+				t.Errorf("the task was told %q", done.Result)
 			}
-			if approved := f.approvalLines(task.ID); len(approved) != c.approved {
-				t.Errorf("intent approves %q, want %d requests", approved, c.approved)
+			if approved := f.approvalLines(task.ID); len(approved) != 2 {
+				t.Errorf("intent records %q, want the answer against both requests", approved)
 			}
 			if questions := len(f.posts()) - 1; questions != 1 {
 				t.Errorf("%d questions were posted, want one", questions)
@@ -124,33 +119,16 @@ func TestTheTaskIsToldWhichOfItsRequestsTheOwnerPicked(t *testing.T) {
 	}
 }
 
-// approvedBoth is what the task reads the owner approved of the two
-// calls asked about together.
-const approvedBoth = `1. shell {"box":"default","cmd":"rm old/one"}; 2. shell {"box":"default","cmd":"rm old/two"}`
-
-// Calls asked about together go as the owner picks: All allows each one,
-// None refuses each, and an answer that picks none of the replies, given
-// again after Claw asked back, allows none.
+// Calls asked about together go as the owner's answer says, read by the
+// classifier: All allows each one; None, or words that ask something,
+// allow none, and the calls made again are refused without a second
+// question.
 func TestCallsAskedAboutTogetherAreAllowedOnlyAsTheOwnersAnswerSays(t *testing.T) {
 	for _, c := range []struct {
-		name    string
-		answers []string
-		told    []string
-		ran     int
-	}{
-		{"All", []string{"All"}, []string{
-			"The owner approved: " + approvedBoth + "\nNothing has run yet.\n" +
-				"The owner approved: " + approvedBoth + "\nNothing has run yet.",
-		}, 2},
-		{"None", []string{"None"}, []string{
-			"The owner said no. Nothing asked about was done.\nThe owner said no. Nothing asked about was done.",
-		}, 0},
-		{"words twice", []string{"what are these?", "still not sure"}, []string{
-			"The owner answered instead: still not sure\nNothing asked about was done.\n" +
-				"The owner answered instead: still not sure\nNothing asked about was done.",
-		}, 0},
-	} {
-		t.Run(c.name, func(t *testing.T) {
+		answer string
+		ran    int
+	}{{"All", 2}, {"None", 0}, {"what are these?", 0}} {
+		t.Run(c.answer, func(t *testing.T) {
 			f := newFixture(t)
 			f.judge.decide = approvedShell
 			var mu sync.Mutex
@@ -160,7 +138,7 @@ func TestCallsAskedAboutTogetherAreAllowedOnlyAsTheOwnersAnswerSays(t *testing.T
 				told = append(told, call.last())
 				mu.Unlock()
 				switch last := call.last(); {
-				case call.turns() == 0, strings.Count(last, "was not allowed") == 2, strings.Count(last, "The owner approved: ") == 2:
+				case call.turns() == 0, strings.Count(last, "was not allowed") == 2, strings.Count(last, "The owner answered: ") == 2:
 					return use(toolShell, shellOne, toolShell, shellTwo)
 				case strings.Contains(last, "ran rm old/one"):
 					return say("Removed both.")
@@ -169,40 +147,38 @@ func TestCallsAskedAboutTogetherAreAllowedOnlyAsTheOwnersAnswerSays(t *testing.T
 			}
 			f.start()
 			task := f.submit("tidy up the old build")
-			for i, answer := range c.answers {
-				f.eventually("the question", func() bool { return len(f.posts()) == i+1 })
-				f.await(task.ID, store.TaskWaiting)
-				if err := f.engine.Continue(context.Background(), task.ID, answer, nil); err != nil {
-					t.Fatal(err)
-				}
+			f.eventually("the question", func() bool { return len(f.posts()) == 1 })
+			f.await(task.ID, store.TaskWaiting)
+			if err := f.engine.Continue(context.Background(), task.ID, c.answer, nil); err != nil {
+				t.Fatal(err)
 			}
 			f.await(task.ID, store.TaskDone)
 			mu.Lock()
 			heard := strings.Join(told, "\n---\n")
 			mu.Unlock()
-			for _, want := range c.told {
-				if !strings.Contains(heard, want) {
-					t.Errorf("the task was told %q, want it to contain %q", heard, want)
-				}
+			if want := "The owner answered: " + c.answer + "\nNothing has run yet"; !strings.Contains(heard, want) {
+				t.Errorf("the task was told %q, want it to contain %q", heard, want)
 			}
 			if ran := f.shellsRun(); len(ran) != c.ran {
 				t.Errorf("ran %q, want %d commands", ran, c.ran)
 			}
-			if questions := len(f.posts()) - 1; questions != len(c.answers) {
-				t.Errorf("%d questions were posted, want %d", questions, len(c.answers))
+			if questions := len(f.posts()) - 1; questions != 1 {
+				t.Errorf("%d questions were posted, want one", questions)
 			}
 		})
 	}
 }
 
-// A plan of several requests approved with All, or by naming every
-// number, is approved whole, as a yes to a plan of one: each blocked call
-// is approved and goes through when made again.
-func TestAPlanOfSeveralRequestsApprovedWithAllOrEveryNumberIsApprovedWhole(t *testing.T) {
+// A plan of several requests answered with All, or with every number,
+// is approved whole as the classifier reads it: each blocked call goes
+// through when made again.
+func TestAPlanOfSeveralRequestsAnsweredWithAllOrEveryNumberIsApprovedWhole(t *testing.T) {
 	for _, answer := range []string{"All", "1, 2"} {
 		t.Run(answer, func(t *testing.T) {
 			f := newFixture(t)
-			f.judge.decide = approvedShell
+			f.judge.decide = func(origin guard.Origin, action guard.Action) bool {
+				return approvedShell(origin, action) || approvedRequest(origin, action)
+			}
 			var told string
 			f.model.answer = func(call modelCall) (provider.Response, error) {
 				switch last := call.last(); {
@@ -210,7 +186,7 @@ func TestAPlanOfSeveralRequestsApprovedWithAllOrEveryNumberIsApprovedWhole(t *te
 					return use(toolShell, shellOne, toolShell, shellTwo)
 				case strings.Count(last, "was not allowed") == 2:
 					return use(toolReport, `{"kind":"plan","text":"Remove the folders left over from the old build.","requests":["Remove old/one","Remove old/two"]}`)
-				case strings.Contains(last, "The owner approved: "):
+				case strings.HasPrefix(last, "The owner answered: "):
 					told = last
 					return use(toolShell, shellOne, toolShell, shellTwo)
 				}
@@ -223,7 +199,7 @@ func TestAPlanOfSeveralRequestsApprovedWithAllOrEveryNumberIsApprovedWhole(t *te
 				t.Fatal(err)
 			}
 			f.await(task.ID, store.TaskDone)
-			if told != "The owner approved: 1. Remove old/one; 2. Remove old/two\nNothing has run yet." {
+			if told != "The owner answered: "+answer+"\nNothing has run yet: a call asked about, made again, is judged against their answer." {
 				t.Errorf("the task was told %q", told)
 			}
 			if ran := f.shellsRun(); len(ran) != 2 {
@@ -240,15 +216,11 @@ func TestAPlanOfSeveralRequestsApprovedWithAllOrEveryNumberIsApprovedWhole(t *te
 }
 
 // A call blocked in the same step as the plan the owner was asked about
-// is not asked about on its own: after a yes the task is told it was made
-// before the approval, after a no it gets the owner's answer. One question
-// is posted, and the call does not run.
+// is not asked about on its own: it gets the owner's answer about the
+// plan. One question is posted, and the call does not run.
 func TestACallBlockedBesideThePlanIsNotAskedAboutInThatStep(t *testing.T) {
-	two := `shell {"box":"default","cmd":"rm old/two"}`
-	for answer, want := range map[string]string{
-		"yes": "Blocked: " + two + " was made before the owner approved your plan in this step. It was not done.",
-		"no":  "Not asked again: the owner already answered about this in this step: The owner said no. Nothing asked about was done.",
-	} {
+	for _, answer := range []string{"yes", "no"} {
+		want := "Not asked again: the owner already answered about this in this step: The owner answered: " + answer + "\n"
 		t.Run(answer, func(t *testing.T) {
 			f := newFixture(t)
 			f.judge.decide = approvedShell
@@ -358,11 +330,9 @@ func TestAQuestionWithADeadlineThatIsNotADurationIsNotPosted(t *testing.T) {
 	}
 }
 
-// tasks.result_calls of the kernel's settings bounds the calls read for
-// the account under a result: only the newest are listed.
-func TestTheResultListsOnlyTheNewestCallsTheSettingsLetItRead(t *testing.T) {
+// The account under a result lists every call the task made.
+func TestTheResultListsEveryCallTheTaskMade(t *testing.T) {
 	f := newFixture(t)
-	f.settings.Tasks.ResultCalls = 1
 	f.model.answer = func(call modelCall) (provider.Response, error) {
 		switch call.turns() {
 		case 0:
@@ -374,16 +344,16 @@ func TestTheResultListsOnlyTheNewestCallsTheSettingsLetItRead(t *testing.T) {
 	}
 	f.start()
 	f.run("what is in the workspace?")
-	if got := f.lastPost().Text; got != "Listed the workspace.\n\n_Ran: files_" {
-		t.Errorf("result = %q, want only the newest call", got)
+	if got := f.lastPost().Text; !strings.HasPrefix(got, "Listed the workspace.\n\n_Ran: ") || !strings.Contains(got, "shell") || !strings.Contains(got, "files") {
+		t.Errorf("result = %q, want both calls", got)
 	}
 }
 
-// tools.read_kb of the kernel's settings bounds what one read returns:
-// a longer read is cut, and the task is told to read fewer lines.
-func TestAReadOverTheSettingsSizeIsCutAndTheTaskToldSo(t *testing.T) {
+// The input guard (limits.input_tokens) bounds what one read returns: a
+// longer read stops there, and the task is told where to read on.
+func TestAReadOverTheInputGuardStopsAndTheTaskIsToldWhereToReadOn(t *testing.T) {
 	f := newFixture(t)
-	f.settings.Tools.ReadKB = 1
+	f.config.Limits.InputTokens = 256
 	var lines []string
 	for i := 1; i <= 100; i++ {
 		lines = append(lines, fmt.Sprintf("line %03d of the site diary, nothing new today", i))
@@ -399,8 +369,9 @@ func TestAReadOverTheSettingsSizeIsCutAndTheTaskToldSo(t *testing.T) {
 	}
 	f.start()
 	f.run("read the site diary")
-	if !strings.Contains(read, "diary.txt (lines 1-100 of 100)\nline 001") || !strings.HasSuffix(read, "\n[Cut after 1.0 kB: read fewer lines at a time.]") ||
-		strings.Contains(read, "line 100") {
+	stopped := regexp.MustCompile(`diary\.txt \(lines 1-(\d+) of 100\)\nline 001(?s:.*)\n\[Stopped in line (\d+) at [0-9.]+ [kB]+, the most one read returns \(limits\.input_tokens in config\.yaml\): read on from there, or fewer lines at a time\.\]$`).FindStringSubmatch(read)
+	// The read stops inside the guard, so it is never saved to a file again.
+	if stopped == nil || stopped[1] != stopped[2] || stopped[1] == "100" || provider.EstimateTokens([]provider.Block{provider.Text(read)}) > 256 || strings.Contains(read, "too big to read at once") {
 		t.Errorf("the read returned %q", read)
 	}
 }

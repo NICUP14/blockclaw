@@ -106,11 +106,10 @@ func (m *Memory) index(chatTopic string) string {
 
 // Recall implements contract.Recaller: the topics that match query, each
 // whole as "[name] Title: what it covers" and its sections, the most
-// relevant first. At most limit topics, each within shown.recall_topic_chars
-// and all within shown.recall_chars; one that would not fit is left for
-// memory.read.
-func (m *Memory) Recall(query string, limit int) (contract.Recalled, error) {
-	recalled, err := m.recall(query, limit)
+// relevant first, each within shown.recall_topic_chars and all within
+// shown.recall_chars; one that would not fit is left for memory.read.
+func (m *Memory) Recall(query string) (contract.Recalled, error) {
+	recalled, err := m.recall(query)
 	return contract.Recalled{Heading: RecallHeading, Items: recalled}, err
 }
 
@@ -118,12 +117,8 @@ func (m *Memory) Recall(query string, limit int) (contract.Recalled, error) {
 const RecallHeading = "From memory"
 
 // recall returns the recalled topics, each one item.
-func (m *Memory) recall(query string, limit int) ([]string, error) {
-	limits := m.limits()
-	if limit <= 0 {
-		limit = limits.Search.Default
-	}
-	shown := limits.Shown
+func (m *Memory) recall(query string) ([]string, error) {
+	shown := m.limits().Shown
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.sync(); err != nil {
@@ -137,7 +132,7 @@ func (m *Memory) recall(query string, limit int) ([]string, error) {
 	used := 0
 	for _, name := range names {
 		room := min(shown.RecallTopicChars, shown.RecallChars-used)
-		if len(recalled) == limit || room < shown.RecallLeast {
+		if room < shown.RecallLeast {
 			break
 		}
 		t, err := m.loadTopic(name)

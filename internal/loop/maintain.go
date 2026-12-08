@@ -11,10 +11,6 @@ import (
 	"blockclaw/internal/store"
 )
 
-// compactAbove is the size of a chat summary, in characters, above which
-// it is worth rewriting more compactly.
-const compactAbove = 2400
-
 // CompactChats rewrites the summaries of chats that have gone idle.
 //
 // A chat is compacted once it has been idle for longer than the prompt
@@ -33,7 +29,7 @@ func (e *Engine) CompactChats(ctx context.Context, idleFor time.Duration) {
 		}
 		idle := !chat.LastActive.IsZero() && now.Sub(chat.LastActive) > idleFor
 		changed := chat.CompactedAt.Before(chat.LastActive)
-		if !idle || !changed || len(chat.Summary) < compactAbove || e.busy(chat.ID) {
+		if !idle || !changed || len(chat.Summary) < e.settings().Chats.CompactAboveChars || e.busy(chat.ID) {
 			continue
 		}
 		e.compactChat(ctx, chat)

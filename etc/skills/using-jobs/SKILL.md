@@ -10,7 +10,8 @@ description: How to set up watches and scheduled jobs, run and switch them, and 
 - The owner may name a job's run by the job and a time ("the digest job at 20:30"): find it with `system` action `tasks`, where a run shows its job's name and when it started, then read it with action `task`.
 - To find out why a job posted nothing, list its runs with action `runs`; read a run's task with `system` action `task`.
 - When the owner asks to switch a job off or on, use action `switch`. To stop a job or a watch ("stop it", "stop the watch"), switch it off. Delete it with action `delete` only when the owner asks for it to be deleted.
-- When a run's goal has a `Notebook` section, rewrite the notebook with action `notebook` before the run ends. Write it whole and short: drop what is done or out of date. It is not a log of runs.
+- When a run's goal has a `Notebook` section, rewrite the notebook with action `notebook` before the run ends. Write it whole and short: drop what is done or out of date. It is not a log of runs. Keep its links: each is an argument its check reads, so a link is never a web address; write an address as plain text.
+- For a job the owner calls important, give its check no `$…` argument, so no run can steer it.
 - A check is given when a job is created or changed with `save` in another task.
 - The owner's jobs change only on the host: tell the owner what you would change and why. When a job's file cannot be read, tell the owner.
 - A watch ends when what `Watch ends when` says is met: report it with `done` set to true.

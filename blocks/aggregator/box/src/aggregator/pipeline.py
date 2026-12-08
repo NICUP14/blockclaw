@@ -76,7 +76,7 @@ def due(last_run: float, now: float, every_minutes: float) -> bool:
     """Whether a scorer run is due. The timer starts the scorer every few
     minutes; it runs at the first start in each period of
     score_every_minutes, counted from midnight UTC, so that runs fall on the
-    clock (every 30 minutes: at :00 and :30) and the News job can follow
+    clock (every 30 minutes: at :00 and :30) and a news job can follow
     them. A run missed while the machine was off is made at the next start."""
     period = every_minutes * 60
 
@@ -156,9 +156,12 @@ def process(db, entries: list[dict], topics: list[score.Topic], feed_topics: dic
                 row["fulltext"] = fetched_text(fetcher, row["url"])
             story = score.nearest_story(vector, stories, current.same_story)
             if story is None:
+                # Stamped when it is written, not when the run began: a
+                # check (since) between the two still finds it next time.
+                written = time.time()
                 story = db.execute("INSERT INTO stories (topic, score, title, centroid, size, first, last) "
                                    "VALUES (?, ?, ?, ?, 1, ?, ?)",
-                                   (verdict.topic, verdict.score, row["title"], embed.to_blob(vector), now, now)).lastrowid
+                                   (verdict.topic, verdict.score, row["title"], embed.to_blob(vector), written, written)).lastrowid
                 stories.append((story, vector))
             else:
                 old = db.execute("SELECT centroid, size FROM stories WHERE id = ?", (story,)).fetchone()
@@ -184,7 +187,7 @@ def process(db, entries: list[dict], topics: list[score.Topic], feed_topics: dic
         db.executemany(f"INSERT OR IGNORE INTO items ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
                        [tuple(p.row[c] for c in columns) for p in pending])
         for story in {p.row["story"] for p in pending if p.row["story"] is not None}:
-            update_story(db, story, now)
+            update_story(db, story)
         db.execute("COMMIT")
     except BaseException:
         db.execute("ROLLBACK")
@@ -192,15 +195,17 @@ def process(db, entries: list[dict], topics: list[score.Topic], feed_topics: dic
     return counts
 
 
-def update_story(db, story: int, now: float) -> None:
-    """A story's score, size and title from its items."""
+def update_story(db, story: int) -> None:
+    """A story's score, size and title from its items, and last, when it
+    changed: stamped when it is written, after the story's own insert, so
+    the time a check gives back as since never passes a later change."""
     best = db.execute("SELECT title, score, topic FROM items WHERE story = ? ORDER BY score DESC LIMIT 1",
                       (story,)).fetchone()
     size, sources = db.execute("SELECT COUNT(*), COUNT(DISTINCT feed_id) FROM items WHERE story = ?", (story,)).fetchone()
     if best is None:
         return
     db.execute("UPDATE stories SET score = ?, title = ?, topic = ?, size = ?, last = ? WHERE id = ?",
-               (score.story_score(best["score"], sources), best["title"], best["topic"], size, now, story))
+               (score.story_score(best["score"], sources), best["title"], best["topic"], size, time.time(), story))
 
 
 def run(db=None, reader: Reader | None = None, fetcher: Fetcher | None = None,

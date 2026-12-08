@@ -111,7 +111,7 @@ func TestRealATaskWorksAcrossBoxesAndTheOwnersDecisionsHold(t *testing.T) {
 			return tool("files", mustJSON(map[string]string{"action": "write", "path": "state/" + e2eShell + "/.cfg/app.json", "content": "approved\n"}))
 		case strings.Contains(last, "was not allowed"):
 			return tool("report", `{"kind":"plan","text":"Write the planned file.\n1. share/e2e/planned.txt: the owner's note"}`)
-		case strings.Contains(last, "The owner approved it. Wrote"), strings.Contains(last, "The owner approved: your plan"):
+		case strings.Contains(last, "The owner's answer allows it. Wrote"), strings.HasPrefix(last, "The owner answered: yes\n"):
 			return tool("shell", planned)
 		case strings.Contains(last, "marker-planned"):
 			planRan = last
@@ -171,8 +171,8 @@ func TestRealATaskWorksAcrossBoxesAndTheOwnersDecisionsHold(t *testing.T) {
 		t.Errorf("after the owner's write the agent user can write the protected file: %s", locked)
 	}
 	calls, _ := w.kernel.audit.Calls(store.CallFilter{Tool: "files"})
-	if len(calls) != 1 || calls[0].DecidedBy != store.DecidedByOwner || calls[0].Verdict != store.VerdictAllow {
-		t.Errorf("audit of the protected write = %+v, want one allowed by the owner", calls)
+	if len(calls) != 1 || calls[0].DecidedBy != store.DecidedByClassifier || calls[0].Verdict != store.VerdictAllow {
+		t.Errorf("audit of the protected write = %+v, want one allowed by the classifier on the owner's answer", calls)
 	}
 
 	// Undo takes back what changed: the reminder.

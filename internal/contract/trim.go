@@ -2,8 +2,9 @@ package contract
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
+	"encoding/hex"
 	"fmt"
 	"image"
 	_ "image/gif" // registers the GIF decoder for previews
@@ -21,18 +22,8 @@ import (
 	"blockclaw/internal/provider"
 )
 
-// Limits on what one tool result may put into the model's context.
+// How images are made fit for a model to look at.
 const (
-	// MaxResultChars is roughly four thousand tokens of text.
-	MaxResultChars = 16000
-	// headChars is how much of an oversized result is shown inline; the
-	// rest is saved to a file the agent can read in pieces.
-	headChars = 6000
-	// defaultListItems caps a JSON list returned by a tool, and
-	// defaultImages the images kept from one result, when the Trimmer
-	// is not given its own (the kernel's settings, tools group).
-	defaultListItems = 50
-	defaultImages    = 4
 	// maxImageSide is the longest side of an image after downscaling.
 	maxImageSide = 1024
 	// maxImagePixels bounds the images that are decoded at all: a small
@@ -42,45 +33,23 @@ const (
 	jpegQuality = 80
 )
 
-// Trimmer keeps tool results small. Oversized text is saved to a file in
-// the calling task's folder and replaced by its beginning plus the path.
+// Trimmer makes tool results readable for the model: a web page becomes
+// text and images are downscaled. Nothing is cut for its size: how much
+// a task reads at once is the input guard's (Spill).
 type Trimmer struct {
-	// SpillDir returns the folder for oversized results of the current
-	// call, or "" when there is none (then the text is simply cut).
-	SpillDir func() string
 	// Redact removes secret values from text. The caller redacts a result
 	// before trimming it; Trim runs Redact again on a web page it turned
 	// into text, because decoding the page's character references can
 	// bring back a value that was hidden in its encoded form. Nil leaves
 	// the text as it is.
 	Redact func(string) string
-	// ListItems caps a JSON list in a result, and Images the images kept
-	// from one result; zero means 50 and 4.
-	ListItems int
-	Images    int
-}
-
-func (t Trimmer) listItems() int {
-	if t.ListItems > 0 {
-		return t.ListItems
-	}
-	return defaultListItems
-}
-
-func (t Trimmer) images() int {
-	if t.Images > 0 {
-		return t.Images
-	}
-	return defaultImages
 }
 
 // Trim reduces a result to what is worth the model's attention: HTML
-// becomes readable text, long lists are capped, big outputs go to a file,
-// and images are downscaled.
+// becomes readable text and images are downscaled.
 func (t Trimmer) Trim(result Result) Result {
 	trimmed := result
 	trimmed.Blocks = nil
-	images := 0
 	for _, block := range result.Blocks {
 		switch block.Type {
 		case provider.BlockText:
@@ -89,27 +58,10 @@ func (t Trimmer) Trim(result Result) Result {
 				trimmed.Blocks = append(trimmed.Blocks, provider.Text(text))
 			}
 		case provider.BlockImage:
-			if images >= t.images() {
-				continue
-			}
-			images++
 			trimmed.Blocks = append(trimmed.Blocks, downscale(block))
 		}
 	}
-	if dropped := countImages(result.Blocks) - images; dropped > 0 {
-		trimmed.Blocks = append(trimmed.Blocks, provider.Text(fmt.Sprintf("[%d more images were left out]", dropped)))
-	}
 	return trimmed
-}
-
-func countImages(blocks []provider.Block) int {
-	count := 0
-	for _, block := range blocks {
-		if block.Type == provider.BlockImage {
-			count++
-		}
-	}
-	return count
 }
 
 func (t Trimmer) trimText(text string) string {
@@ -120,92 +72,58 @@ func (t Trimmer) trimText(text string) string {
 			text = t.Redact(text)
 		}
 	}
-	if capped, ok := capJSONList(text, t.listItems()); ok {
-		text = capped
-	}
-	if utf8.RuneCountInString(text) <= MaxResultChars {
-		return text
-	}
-	return t.spill(text)
+	return text
 }
 
-// spill saves the whole text to a file and returns its beginning with a
-// pointer to the rest.
-func (t Trimmer) spill(text string) string {
-	head := cutAtLine(text, headChars)
-	shown, total := utf8.RuneCountInString(head), utf8.RuneCountInString(text)
-	dir := ""
-	if t.SpillDir != nil {
-		dir = t.SpillDir()
-	}
-	if dir == "" {
-		return head + fmt.Sprintf("\n\n[The result was cut: %d of %d characters shown.]", shown, total)
-	}
+// Spill saves text whole in a file in dir and returns its beginning and
+// the file's path, together at most limit bytes: how a result over the
+// input guard, or over the room left in a model's context, is handed
+// over. Bytes, the measure tokens are estimated in
+// (provider.EstimateTokens), so what is shown fits.
+func Spill(dir, text string, limit int) string {
 	path, err := writeSpill(dir, text)
-	if err != nil {
-		return head + fmt.Sprintf("\n\n[The result was cut: %d of %d characters shown; saving the rest failed: %v]", shown, total, err)
+	note := func(shown int) string {
+		if err != nil {
+			return fmt.Sprintf("\n\n[The result is too big to read at once: %d of %d bytes shown; saving the rest failed: %v]", shown, len(text), err)
+		}
+		return fmt.Sprintf("\n\n[The result is too big to read at once: %d of %d bytes shown. The whole result is in %s; read it in pieces with the files tool.]",
+			shown, len(text), path)
 	}
-	return head + fmt.Sprintf("\n\n[The result was cut: %d of %d characters shown. The full result is in %s; read it in pieces with the files tool.]",
-		shown, total, path)
+	// The note takes its room first; a shorter head can only shorten it.
+	head := cutAtCharacter(text, max(limit-len(note(len(text))), 0))
+	return head + note(len(head))
 }
 
 func writeSpill(dir, text string) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	file, err := os.CreateTemp(dir, "result-*.txt")
-	if err != nil {
+	// Named after what it holds: the same text gives the same file and
+	// the same note, so a result read again reads the same.
+	sum := sha256.Sum256([]byte(text))
+	path := filepath.Join(dir, "result-"+hex.EncodeToString(sum[:8])+".txt")
+	if _, err := os.Stat(path); err == nil {
+		return path, nil
+	}
+	// Readable by all: results are read from instances too, where the
+	// agent user has the same id but tools may differ.
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		return "", err
 	}
-	defer file.Close()
-	if _, err := file.WriteString(text); err != nil {
-		return "", err
-	}
-	// CreateTemp makes the file private; results are read from instances
-	// too, where the agent user has the same id but tools may differ.
-	if err := file.Chmod(0o644); err != nil {
-		return "", err
-	}
-	return filepath.Clean(file.Name()), nil
+	return path, nil
 }
 
-// cutAtLine returns at most limit characters of text, ending at a line
-// break when one is near. Characters, not bytes: the limit is the same for
-// any script, and a cut never splits one.
-func cutAtLine(text string, limit int) string {
-	cut, count := len(text), 0
-	for index := range text {
-		if count == limit {
-			cut = index
-			break
-		}
-		count++
-	}
-	if cut == len(text) {
+// cutAtCharacter returns at most limit bytes of text, never splitting a
+// character.
+func cutAtCharacter(text string, limit int) string {
+	if len(text) <= limit {
 		return text
 	}
-	if newline := strings.LastIndexByte(text[:cut], '\n'); newline >= 0 && utf8.RuneCountInString(text[:newline]) > limit/2 {
-		cut = newline
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
 	}
 	return text[:cut]
-}
-
-// capJSONList shortens a result that is a JSON array (or an object whose
-// only large member is one) to its first most items.
-func capJSONList(text string, most int) (string, bool) {
-	if !strings.HasPrefix(text, "[") {
-		return "", false
-	}
-	var items []json.RawMessage
-	if json.Unmarshal([]byte(text), &items) != nil || len(items) <= most {
-		return "", false
-	}
-	kept, err := json.Marshal(items[:most])
-	if err != nil {
-		return "", false
-	}
-	return fmt.Sprintf("%s\n[The list was capped: %d of %d items shown. Narrow the request to see others.]",
-		kept, most, len(items)), true
 }
 
 // looksLikeHTML reports whether a result is a web page rather than text.

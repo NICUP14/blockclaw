@@ -2,6 +2,8 @@ package loop
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,13 +14,23 @@ import (
 
 const protectedWrite = `{"action":"write","path":"state/protected/.imap-mcp/accounts.json","content":"[{\"host\":\"imap.example.com\"}]"}`
 
-// A write to a box's protected configuration is judged by no rule and
-// no classifier: it goes to the owner with the box, the path and the
-// whole content, and their yes writes exactly that, through the box.
-func TestAProtectedWriteAsksTheOwnerAndAYesWritesExactlyIt(t *testing.T) {
+// answeredWrite stands in for the classifier reading the owner's answer
+// about exactly a protected write: it sees that answer alone.
+func answeredWrite(origin guard.Origin, action guard.Action) bool {
+	return action.OwnersAnswer && slices.ContainsFunc(origin.Approvals, func(approval guard.Approval) bool {
+		return approval.Covers.Call == action.Quoted && replyApproves(approval)
+	})
+}
+
+// A write to a box's protected configuration is judged by no rule: it
+// goes to the owner with the box, the path and the whole content. Their
+// answer is recorded against exactly that write, and the classifier,
+// shown that answer alone, lets it through when it says yes: it writes
+// exactly that, through the box.
+func TestAProtectedWriteAsksTheOwnerAndTheirYesWritesExactlyIt(t *testing.T) {
 	f := newFixture(t)
 	f.abilities.protected = map[string][]string{"protected": {".imap-mcp/accounts.json"}}
-	f.judge.decide = func(guard.Origin, guard.Action) bool { return true }
+	f.judge.decide = answeredWrite
 	var told string
 	f.model.answer = func(call modelCall) (provider.Response, error) {
 		if call.turns() == 0 {
@@ -38,10 +50,10 @@ func TestAProtectedWriteAsksTheOwnerAndAYesWritesExactlyIt(t *testing.T) {
 			t.Errorf("question %q lacks %q", question, want)
 		}
 	}
-	if writes := f.abilities.protectedWrites(); len(writes) != 0 {
-		t.Fatalf("written before the owner answered: %q", writes)
+	if writes := f.abilities.protectedWrites(); len(writes) != 0 || len(f.judge.asked) != 0 {
+		t.Fatalf("written (%q) or judged (%q) before the owner answered", writes, f.judge.asked)
 	}
-	if err := f.engine.Continue(context.Background(), task.ID, "yes", nil); err != nil {
+	if err := f.engine.Continue(context.Background(), task.ID, "Da", nil); err != nil {
 		t.Fatal(err)
 	}
 	f.await(task.ID, store.TaskDone)
@@ -49,15 +61,44 @@ func TestAProtectedWriteAsksTheOwnerAndAYesWritesExactlyIt(t *testing.T) {
 	if writes := f.abilities.protectedWrites(); len(writes) != 1 || writes[0] != `protected .imap-mcp/accounts.json: [{"host":"imap.example.com"}]` {
 		t.Errorf("writes = %q, want exactly the approved content", writes)
 	}
-	if !strings.Contains(told, "The owner approved it. Wrote") {
+	if !strings.Contains(told, "The owner's answer allows it. Wrote") {
 		t.Errorf("the model was told %q", told)
 	}
-	if len(f.judge.asked) != 0 {
-		t.Errorf("the classifier was asked %q", f.judge.asked)
+	if len(f.judge.asked) != 1 {
+		t.Errorf("the classifier was asked %q, want the write once, on the owner's answer", f.judge.asked)
 	}
 	calls, err := f.audit.Calls(store.CallFilter{TaskID: task.ID, Tool: toolFiles})
-	if err != nil || len(calls) != 1 || calls[0].DecidedBy != store.DecidedByOwner || calls[0].Verdict != store.VerdictAllow || !calls[0].OK {
-		t.Errorf("audit = %+v (%v), want one allowed call decided by the owner", calls, err)
+	if err != nil || len(calls) != 1 || calls[0].DecidedBy != store.DecidedByClassifier || calls[0].Verdict != store.VerdictAllow || !calls[0].OK {
+		t.Errorf("audit = %+v (%v), want one allowed call, the classifier reading the owner's answer", calls, err)
+	}
+}
+
+// A classifier that fails after the owner answered writes nothing: the
+// guard fails closed on the owner's answer too.
+func TestAProtectedWriteIsNotWrittenWhenTheClassifierFailsOnTheAnswer(t *testing.T) {
+	f := newFixture(t)
+	f.abilities.protected = map[string][]string{"protected": {".imap-mcp"}}
+	f.judge.decide = answeredWrite
+	f.judge.err = errors.New("provider down")
+	f.model.answer = func(call modelCall) (provider.Response, error) {
+		if call.turns() == 0 {
+			return use(toolFiles, protectedWrite)
+		}
+		return say(call.last())
+	}
+	f.start()
+	task := f.submit("set my mailbox to imap.example.com")
+	f.await(task.ID, store.TaskWaiting)
+	f.eventually("the question", func() bool { return len(f.posts()) == 1 })
+	if err := f.engine.Continue(context.Background(), task.ID, "yes", nil); err != nil {
+		t.Fatal(err)
+	}
+	done := f.await(task.ID, store.TaskDone)
+	if writes := f.abilities.protectedWrites(); len(writes) != 0 {
+		t.Errorf("wrote %q though the classifier failed", writes)
+	}
+	if !strings.Contains(done.Result, "The write was not done") {
+		t.Errorf("the model was told %q", done.Result)
 	}
 }
 
@@ -67,10 +108,11 @@ func TestCoversTakesAFolderWithWhatIsInIt(t *testing.T) {
 	}
 }
 
-// A no writes nothing.
+// A no, read by the classifier, writes nothing.
 func TestAProtectedWriteTheOwnerRefusesIsNotWritten(t *testing.T) {
 	f := newFixture(t)
 	f.abilities.protected = map[string][]string{"protected": {".imap-mcp"}}
+	f.judge.decide = answeredWrite
 	f.model.answer = func(call modelCall) (provider.Response, error) {
 		if call.turns() == 0 {
 			return use(toolFiles, protectedWrite)
@@ -88,7 +130,7 @@ func TestAProtectedWriteTheOwnerRefusesIsNotWritten(t *testing.T) {
 	if writes := f.abilities.protectedWrites(); len(writes) != 0 {
 		t.Errorf("writes = %q after a no", writes)
 	}
-	if !strings.Contains(done.Result, "The owner said no") {
+	if !strings.Contains(done.Result, "The owner answered: no\n") || !strings.Contains(done.Result, "The write was not done") {
 		t.Errorf("result = %q", done.Result)
 	}
 }

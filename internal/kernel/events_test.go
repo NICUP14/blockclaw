@@ -185,14 +185,14 @@ func TestTurnsAboutToBeCompactedReachModulesWithoutDelayingTheTask(t *testing.T)
 	})
 	heard.heard(func() {
 		c := heard.compactions[0]
-		if c.TaskID != 1 || c.Chat != "villa" || !strings.Contains(c.Turns, `tool call memory {"action":"search"`) || strings.Contains(c.Turns, "# The owner's message") {
+		if c.TaskID != 1 || c.Chat != "villa" || !strings.Contains(strings.Join(c.Turns, "\n\n"), `tool call memory {"action":"search"`) || strings.Contains(strings.Join(c.Turns, "\n\n"), "# The owner's message") {
 			t.Errorf("compaction heard = %+v", c)
 		}
 	})
 }
 
-// Claw is idle once nothing has happened for 45 minutes, whatever the
-// prompt cache's lifetime: the modules hear it once, and again only after
+// Claw is idle once nothing has happened for as long as the prompt cache
+// lives (cache_ttl): the modules hear it once, and again only after
 // activity has died down again.
 func TestIdleIsHeardOnceAfterAQuietSpellAndAgainAfterActivity(t *testing.T) {
 	saved := idleCheckEvery
@@ -214,10 +214,10 @@ func TestIdleIsHeardOnceAfterAQuietSpellAndAgainAfterActivity(t *testing.T) {
 	settle := func() { time.Sleep(30 * time.Millisecond) }
 
 	settle()
-	advance(44 * time.Minute)
+	advance(4 * time.Minute)
 	settle()
 	if idles() != 0 {
-		t.Fatalf("idle was heard after 44 quiet minutes, with a 5 minute cache")
+		t.Fatalf("idle was heard after 4 quiet minutes, with a 5 minute cache")
 	}
 	advance(2 * time.Minute)
 	eventually(t, "idle", func() bool { return idles() == 1 })

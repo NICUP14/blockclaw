@@ -219,11 +219,10 @@ func (k *Kernel) buildModels(opts Options) error {
 // buildGuard sets up the rules and the classifier that judge every action.
 func (k *Kernel) buildGuard(Options) error {
 	classifier := guard.NewClassifier(k.roles, k.config.Assist.Role, k.layout.ClassifierPrompt(), k.budget.Record)
-	classifier.Settings = k.settings.Get
+	classifier.Config = k.currentConfig
 	var err error
 	k.guard, err = guard.New(guard.Options{
 		RulesPath: k.layout.RulesFile(), Judge: classifier, Audit: k.audit, Redact: k.redactor.Redact, Logger: k.logger,
-		Settings: k.settings.Get,
 	})
 	return err
 }

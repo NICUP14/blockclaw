@@ -173,7 +173,6 @@ func (a *Assistant) pass(ctx context.Context, tools Tools, input MessageInput, o
 		System:    system,
 		Tools:     messageTools,
 		Messages:  []provider.Message{provider.UserText(string(question))},
-		MaxTokens: maxAnswerTokens,
 		CacheTail: true,
 	}
 

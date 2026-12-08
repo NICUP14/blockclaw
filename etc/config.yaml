@@ -1,7 +1,7 @@
 # Claw configuration: /etc/claw/config.yaml
 # Edit as root, then: sudo systemctl restart claw
-# Any key you leave out uses the default shown here, except prices: every
-# model a role names needs its price in this file.
+# Any key you leave out uses the default shown here, except prices and
+# models: every model a role names needs both in this file.
 # `claw doctor` checks this file and names any mistake with its line number.
 
 # --- Models -------------------------------------------------------
@@ -32,6 +32,11 @@ prices:                          # US dollars per million tokens; the budget is 
   litellm/claude-sonnet-5-5: {input: 2,    output: 10,   cache_read: 0.10}
   litellm/claude-opus-5-5:   {input: 4,    output: 20,   cache_read: 0.20}
 
+models:                          # what each model can take and write, in tokens, as its provider documents it. No default: every model in a role needs one here
+  litellm/claude-haiku-5-5:  {context: 1000000, output: 128000}   # context: the request and the answer together
+  litellm/claude-sonnet-5-5: {context: 1000000, output: 128000}   # output: the most one answer may be, thinking included; a request asks for this or limits.output_tokens, whichever is less
+  litellm/claude-opus-5-5:   {context: 1000000, output: 128000}
+
 # --- Budget -------------------------------------------------------
 budget:
   monthly_usd: 200               # monthly cap, tracked from provider usage
@@ -44,9 +49,11 @@ limits:
   task_tokens: 400000            # per-task token limit, shared with its workers (tune after first runs)
   task_steps: 80                 # model turns a task may take before it stops and says so
   task_time: 1h                  # how long a task may run, not counting time spent waiting for you
+  input_tokens: 100000           # the most one piece may put into a model's context: a tool's result, a file read, a question to the safety check. Guards against garbage, such as a huge log, being paid for on every step; a result over it is saved whole to a file and the model shown its beginning
+  output_tokens: 32000           # the most one answer may be, thinking included: guards against a model writing without end. A model's own output under models is used when it is less
 
 context:
-  recent_turns_tokens: 30000     # cap on recent turns kept in a task's context
+  recent_turns_tokens: 400000    # cap on recent turns kept in a task's context
 
 supervisor:
   probe_every: 1m                # how often each box instance is checked

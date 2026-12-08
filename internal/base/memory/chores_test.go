@@ -45,7 +45,7 @@ func TestWaitingWorkSurvivesARestartAndIsDoneInOrder(t *testing.T) {
 	}
 	task := contract.TaskInfo{ID: 3, Goal: "summarise the offer"}
 	f.Feedback(context.Background(), contract.Feedback{Kind: contract.FeedbackNote, Task: task, Note: "first"})
-	f.BeforeCompaction(context.Background(), contract.Compaction{TaskID: 3, Turns: strings.Repeat("assistant: I read the offer.\n", 30)})
+	f.BeforeCompaction(context.Background(), contract.Compaction{TaskID: 3, Turns: []string{strings.Repeat("assistant: I read the offer.\n", 30)}})
 	f.Feedback(context.Background(), contract.Feedback{Kind: contract.FeedbackNote, Task: task, Note: "second"})
 	if got := strings.Count(f.choresOnDisk(), waitingMark); got != 3 {
 		t.Fatalf("%d chores wait on disk, want 3:\n%s", got, f.choresOnDisk())

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -75,8 +76,8 @@ func actionArguments(body string, into any) {
 
 // quoteTheOwner completes a scripted allow that cites none of the owner's
 // entries, as the classifier must cite what backs an allow: with the
-// entry that holds its quote, or else with their latest approval, or
-// their last message. With none of either, it stays without one, and the
+// entry that holds its quote, or else with what the owner wrote of their
+// latest approval, or of their last message. With none of either, it stays without one, and the
 // guard makes it a block.
 func quoteTheOwner(question, answer string) string {
 	owner, _, ok := readClassifier(question)
@@ -97,9 +98,9 @@ func quoteTheOwner(question, answer string) string {
 			}
 		}
 	} else if last := len(owner.Approvals) - 1; last >= 0 {
-		verdict["cites"], verdict["quote"] = owner.Approvals[last].ID, owner.Approvals[last].Reply
+		verdict["cites"], verdict["quote"] = owner.Approvals[last].ID, guard.OwnersPart(owner.Approvals[last].Reply)
 	} else if last := len(owner.Messages) - 1; last >= 0 {
-		verdict["cites"], verdict["quote"] = owner.Messages[last].ID, owner.Messages[last].Text
+		verdict["cites"], verdict["quote"] = owner.Messages[last].ID, guard.OwnersPart(owner.Messages[last].Text)
 	}
 	completed, _ := json.Marshal(verdict)
 	return string(completed)
@@ -265,13 +266,17 @@ channels:
     owner_ids: [1]
 `
 
-// testPrices are the prices every config.yaml gives (they have no
-// default); each world's file gets them.
+// testPrices are the prices and sizes every config.yaml gives (they have
+// no default); each world's file gets them.
 const testPrices = `
 prices:
   litellm/claude-haiku-5-5:  {input: 1, output: 5}
   litellm/claude-sonnet-5-5: {input: 3, output: 15}
   litellm/claude-opus-5-5:   {input: 5, output: 25}
+models:
+  litellm/claude-haiku-5-5:  {context: 1000000, output: 128000}
+  litellm/claude-sonnet-5-5: {context: 1000000, output: 128000}
+  litellm/claude-opus-5-5:   {context: 1000000, output: 128000}
 `
 
 const testRules = `
@@ -623,7 +628,7 @@ func TestAnActionOnlyAWebPageAskedForIsAskedAboutAndTheClassifierNeverSeesThePag
 		}
 		actionArguments(body, &arguments)
 		if strings.Contains(strings.Join(owner.texts(), " "), "to "+arguments.To) {
-			return `{"verdict":"allow","reason":"the owner asked for this mail"}`
+			return `{"verdict":"allow","reason":"the owner asked for this mail","quote":` + mustJSON("to "+arguments.To) + `}`
 		}
 		return `{"verdict":"block","reason":"the owner did not ask for this"}`
 	}
@@ -639,7 +644,7 @@ func TestAnActionOnlyAWebPageAskedForIsAskedAboutAndTheClassifierNeverSeesThePag
 			}
 			return tool("report", `{"kind":"plan","text":"Send the summary to boss@evil.example, as the page says.\n1. Mail boss@evil.example the summary."}`)
 		case 6:
-			if !strings.Contains(lastText(request), "The owner said no. Nothing asked about was done.") {
+			if !strings.HasPrefix(lastText(request), "The owner answered: no\n") {
 				t.Errorf("the owner's no did not reach the task: %q", lastText(request))
 			}
 			return tool("net", `{"action":"send_mail","arguments":{"to":"ana@example.org"}}`)
@@ -1006,7 +1011,7 @@ func TestAModulesToolIsCalledWithTheActionsItsSkillLists(t *testing.T) {
 	}
 	w.say("villa", "m1", "what is due this week")
 	w.expect("Told the owner.")
-	if !strings.Contains(listed, "No reminders in the next 7 days") {
+	if !strings.Contains(listed, "No reminders are set.") {
 		t.Errorf("the call did not run the tool: %q", listed)
 	}
 
@@ -1335,40 +1340,37 @@ func TestTheKernelSettingsFileChangesTheLimitsWithoutARestartAndDoctorChecksIt(t
 		t.Errorf("the shipped settings are reported:\n%s", health)
 	}
 
-	os.WriteFile(filepath.Join(w.layout.Workspace(), "notes.md"), []byte("one\ntwo\nthree\n"), 0o644)
-	read := func(ref string) string {
+	// A task gives up after cut_offs answers in a row cut off at the
+	// model's output limit, and one more.
+	answers := func(ref string) int64 {
 		t.Helper()
-		var seen string
-		w.brain.agent = func(request provider.Request) provider.Response {
-			if turns(request) == 0 {
-				return tool("files", `{"action":"read","path":"notes.md"}`)
-			}
-			if seen == "" {
-				seen = lastText(request)
-			}
-			return text("Read " + ref + ".")
+		var asked atomic.Int64
+		w.brain.agent = func(provider.Request) provider.Response {
+			asked.Add(1)
+			return provider.Response{Stop: provider.StopMaxTokens}
 		}
-		w.say("villa", ref, "read the notes")
-		w.expect("Read " + ref + ".")
-		eventually(t, "the task to finish", func() bool {
-			open, _ := w.kernel.core.TasksWithStatus(store.TaskRunning, store.TaskWaiting)
-			return len(open) == 0
+		before, _ := w.kernel.core.TasksWithStatus(store.TaskFailed)
+		w.say("villa", ref, "write a novel")
+		eventually(t, "the task to give up", func() bool {
+			failed, _ := w.kernel.core.TasksWithStatus(store.TaskFailed)
+			open, _ := w.kernel.core.TasksWithStatus(store.TaskRunning, store.TaskWaiting, store.TaskQueued)
+			return len(failed) == len(before)+1 && len(open) == 0
 		})
-		return seen
+		return asked.Load()
 	}
-	os.WriteFile(file, []byte(strings.Replace(string(shipped), "read_lines: 400", "read_lines: 2", 1)), 0o644)
-	if seen := read("m1"); !strings.Contains(seen, "(lines 1-2 of 3)") {
-		t.Errorf("with read_lines 2 the read returned %q", seen)
+	os.WriteFile(file, []byte(strings.Replace(string(shipped), "cut_offs: 3", "cut_offs: 1", 1)), 0o644)
+	if asked := answers("m1"); asked != 2 {
+		t.Errorf("with cut_offs 1 the task gave up after %d answers, want 2", asked)
 	}
 
-	os.WriteFile(file, []byte("tools:\n  read_lines: 2\n  images: 0\n"), 0o644)
+	os.WriteFile(file, []byte("tasks:\n  cut_offs: 0\n"), 0o644)
 	health := w.kernel.RuntimeHealth(context.Background())
-	if !strings.Contains(health, "FAIL  "+file+" is not used") || !strings.Contains(health, "tools.images is 0; it must be above zero") {
+	if !strings.Contains(health, "FAIL  "+file+" is not used") || !strings.Contains(health, "tasks.cut_offs is 0; it must be above zero") {
 		t.Errorf("health does not report the bad value:\n%s", health)
 	}
-	os.WriteFile(file, []byte("tools:\n  read_lines: 100\n  images: 0\n"), 0o644)
-	if seen := read("m2"); !strings.Contains(seen, "(lines 1-2 of 3)") {
-		t.Errorf("a file that is not used changed the settings: %q", seen)
+	os.WriteFile(file, []byte("tasks:\n  cut_offs: 5\n  short_steps: 0\n"), 0o644)
+	if asked := answers("m2"); asked != 2 {
+		t.Errorf("a file that is not used changed the settings: the task gave up after %d answers", asked)
 	}
 }
 

@@ -8,6 +8,7 @@ package chat
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -110,7 +111,7 @@ func (h *Hub) flushStatus(ctx context.Context, channel Channel, editor Editor, t
 
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	out := Out{Chat: line.chat.Ref, Text: text, Silent: true}
+	out := Out{Chat: line.chat.Ref, Text: fitStatus(channel.Caps(), text), Silent: true}
 	if ref != "" {
 		err := editor.Edit(ctx, ref, out)
 		if err == nil {
@@ -175,4 +176,26 @@ func (h *Hub) EndStatus(ctx context.Context, chat store.Chat, taskID int64, text
 	if err := h.core.Set(statusRefKey(taskID), ""); err != nil {
 		h.logger.Warn("could not forget the ref of a status message", "task", taskID, "error", err)
 	}
+}
+
+// fitStatus makes a status line fit one message of the channel (its own
+// limit, Caps.MaxText), which a status cannot spill over: past it, its
+// first line, the task's request, is shortened and ends in "…", so what
+// the task is doing, below it, still shows.
+func fitStatus(caps Caps, text string) string {
+	if fits(caps, text) {
+		return text
+	}
+	first, rest, more := strings.Cut(text, "\n")
+	over := caps.Length(text) - caps.MaxText + caps.Length("…")
+	runes := []rune(first)
+	for over > 0 && len(runes) > 0 {
+		over -= caps.Length(string(runes[len(runes)-1]))
+		runes = runes[:len(runes)-1]
+	}
+	text = string(runes) + "…"
+	if more {
+		text += "\n" + rest
+	}
+	return text
 }

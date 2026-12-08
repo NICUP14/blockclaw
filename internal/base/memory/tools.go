@@ -98,7 +98,7 @@ const restoreSchema = `{
 const recentSchema = `{
 	"type": "object",
 	"properties": {
-		"days": {"type": "integer", "minimum": 1, "maximum": 90, "description": "How many days back; defaults to 1"}
+		"days": {"type": "integer", "minimum": 1, "description": "How many days back; defaults to 1"}
 	},
 	"additionalProperties": false
 }`
@@ -113,8 +113,7 @@ const searchSchema = `{
 		"limit": {
 			"type": "integer",
 			"minimum": 1,
-			"maximum": 30,
-			"description": "Maximum number of entries to return. Default 8."
+			"description": "Maximum number of entries to return, best first; without it, every match."
 		}
 	},
 	"required": ["query"],
@@ -368,7 +367,7 @@ func (m *Memory) remember(src from, l lesson) (result contract.Result, saved boo
 func (m *Memory) rememberAll(src from, lessons []lesson, most int) int {
 	saved := 0
 	for _, l := range lessons {
-		if saved == most {
+		if most > 0 && saved == most {
 			break
 		}
 		m.mu.Lock()
@@ -510,7 +509,7 @@ func (m *Memory) toolForget(raw json.RawMessage) (contract.Result, error) {
 		return toolcall.Result("", toolcall.Problemf("nothing remembered contains all of these words: %s. Use search to see how the entry is worded", strings.Join(words, " ")))
 	case len(found) > m.limits().Tools.ForgetMost:
 		return toolcall.Result("", toolcall.Problemf("%d entries match, which is too many to forget at once; nothing was deleted. Add words to pick the ones you mean:\n%s",
-			len(found), formatLocated(found, m.limits().Tools.ForgetShown)))
+			len(found), formatLocated(found)))
 	}
 	if err := m.deleteEntries(found); err != nil {
 		return contract.Result{}, err
@@ -518,7 +517,7 @@ func (m *Memory) toolForget(raw json.RawMessage) (contract.Result, error) {
 	if err := m.sync(topicsOf(found)...); err != nil {
 		return contract.Result{}, err
 	}
-	result := contract.TextResult(fmt.Sprintf("Forgot %s:\n%s", toolcall.Plural(len(found), "entry"), formatLocated(found, len(found))))
+	result := contract.TextResult(fmt.Sprintf("Forgot %s:\n%s", toolcall.Plural(len(found), "entry"), formatLocated(found)))
 	result.Reverse = []contract.Call{restoreCall(found)}
 	return result, nil
 }
@@ -558,7 +557,7 @@ func (m *Memory) toolRestore(ctx context.Context, raw json.RawMessage) (contract
 	}
 	var answer []string
 	if len(restored) > 0 {
-		answer = append(answer, fmt.Sprintf("Put back %s:\n%s", toolcall.Plural(len(restored), "entry"), formatLocated(restored, len(restored))))
+		answer = append(answer, fmt.Sprintf("Put back %s:\n%s", toolcall.Plural(len(restored), "entry"), formatLocated(restored)))
 	}
 	putBack, err := m.restoreDocuments(args.Documents)
 	if err != nil {
@@ -693,13 +692,9 @@ func (m *Memory) stampedSince(since time.Time) ([]located, error) {
 	return lines, nil
 }
 
-func formatLocated(found []located, limit int) string {
+func formatLocated(found []located) string {
 	var out strings.Builder
-	for i, f := range found {
-		if i == limit {
-			fmt.Fprintf(&out, "… and %d more\n", len(found)-limit)
-			break
-		}
+	for _, f := range found {
 		fmt.Fprintf(&out, "[%s] %s\n", place(f.topic, f.section), describe(f.fact))
 	}
 	return strings.TrimRight(out.String(), "\n")
@@ -718,7 +713,7 @@ func (m *Memory) toolSearch(raw json.RawMessage) (string, error) {
 		return "", err
 	}
 	if len(lines) == 0 {
-		return "", toolcall.Problemf("nothing remembered matches %q", textutil.Clip(textutil.Flatten(args.Query), 80))
+		return "", toolcall.Problemf("nothing remembered matches %q", textutil.Flatten(args.Query))
 	}
 	return grouped(lines), nil
 }
@@ -768,12 +763,7 @@ func (m *Memory) toolRead(raw json.RawMessage) (string, error) {
 	if t.count() == 0 {
 		return fmt.Sprintf("Topic %s is empty.", name), nil
 	}
-	content := readable(t)
-	if length, most := utf8.RuneCountInString(content), m.limits().Tools.ReadChars; length > most {
-		return fmt.Sprintf("%s\n[cut here: the topic has %d characters and only the first %d are shown; use search to find specific entries]",
-			string([]rune(content)[:most]), length, most), nil
-	}
-	return content, nil
+	return readable(t), nil
 }
 
 // readable writes a whole topic for a model: title, what it covers, then
@@ -813,7 +803,7 @@ func (m *Memory) findTopic(name string) (string, error) {
 	if len(topics) == 0 {
 		return "", toolcall.Problemf("there is no topic %q: nothing has been remembered yet", name)
 	}
-	return "", toolcall.Problemf("there is no topic %q. Topics: %s", name, textutil.Clip(strings.Join(slices.Sorted(maps.Keys(topics)), ", "), m.limits().Tools.TopicsListedChars))
+	return "", toolcall.Problemf("there is no topic %q. Topics: %s", name, strings.Join(slices.Sorted(maps.Keys(topics)), ", "))
 }
 
 func (m *Memory) toolOrganise(ctx context.Context, raw json.RawMessage) (contract.Result, error) {

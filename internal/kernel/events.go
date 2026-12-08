@@ -15,7 +15,6 @@ import (
 	"blockclaw/internal/chat"
 	"blockclaw/internal/contract"
 	"blockclaw/internal/store"
-	"blockclaw/internal/textutil"
 )
 
 // fileIssue hands a problem the kernel or a module noticed to the modules
@@ -65,12 +64,12 @@ func (k *Kernel) fresh(chat string) string {
 	return strings.Join(parts, "\n\n")
 }
 
-// recall gathers what the modules bring up for a text, at most limit items
-// from each, each module's under its own heading.
-func (k *Kernel) recall(query string, limit int) []contract.Recalled {
+// recall gathers what the modules bring up for a text, each module's under
+// its own heading.
+func (k *Kernel) recall(query string) []contract.Recalled {
 	var all []contract.Recalled
 	for _, recaller := range implementing[contract.Recaller](k) {
-		found, err := recaller.Recall(query, limit)
+		found, err := recaller.Recall(query)
 		if err != nil {
 			k.logger.Warn("a module could not recall", "error", err)
 			continue
@@ -111,14 +110,8 @@ func (k *Kernel) taskEnded(ctx context.Context, task store.Task, failed, done bo
 	return strings.Join(lines, "\n")
 }
 
-// Bounds on the owner's messages a task's end carries.
-const (
-	endMessages     = 20
-	endMessageChars = 2000
-)
-
 // ownerMessages are what the owner wrote for a task, as its end carries
-// them: their own messages, the latest endMessages, secrets scrubbed. A
+// them: their own messages, each whole, secrets scrubbed. A
 // reply that approved something is one of them too, its words with what
 // it approved as the question it answered: one message, however many
 // approvals Claw recorded from it. What a module started the task with is
@@ -140,7 +133,7 @@ func (k *Kernel) ownerMessages(taskID int64) []contract.OwnerMessage {
 		if line.Kind == store.IntentApproval && approval != nil &&
 			line.Text == approval.Text && line.At.Equal(approval.At) && line.Asked.Equal(approval.Asked) {
 			answers = append(answers, line.Answers)
-			messages[len(messages)-1].Answers = textutil.Clip(k.redactor.Redact(strings.Join(answers, "\n")), endMessageChars)
+			messages[len(messages)-1].Answers = k.redactor.Redact(strings.Join(answers, "\n"))
 			continue
 		}
 		approval, answers = nil, []string{line.Answers}
@@ -148,21 +141,21 @@ func (k *Kernel) ownerMessages(taskID int64) []contract.OwnerMessage {
 			approval = &line
 		}
 		messages = append(messages, contract.OwnerMessage{
-			Text:    textutil.Clip(k.redactor.Redact(line.Text), endMessageChars),
+			Text:    k.redactor.Redact(line.Text),
 			At:      line.At,
-			Answers: textutil.Clip(k.redactor.Redact(line.Answers), endMessageChars),
+			Answers: k.redactor.Redact(line.Answers),
 			Asked:   line.Asked,
 		})
 	}
-	return messages[max(0, len(messages)-endMessages):]
+	return messages
 }
 
 // compacting hands the turns a task is about to fold into a summary to the
 // modules that read them. The task never waits: they hear it in the
 // background, with a copy.
-func (k *Kernel) compacting(_ context.Context, task store.Task, turns string) {
+func (k *Kernel) compacting(_ context.Context, task store.Task, turns []string) {
 	listeners := implementing[contract.CompactionListener](k)
-	if len(listeners) == 0 || strings.TrimSpace(turns) == "" {
+	if len(listeners) == 0 || len(turns) == 0 {
 		return
 	}
 	compaction := contract.Compaction{TaskID: task.ID, Chat: k.chatName(task.ChatID), Turns: turns}

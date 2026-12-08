@@ -18,12 +18,19 @@ var testPrices = map[string]config.Price{
 	"litellm/claude-opus-5-5":   {Input: 4, Output: 20, CacheRead: 0.20},
 }
 
+// testModels are the shipped config.yaml's model sizes.
+var testModels = map[string]config.Model{
+	"litellm/claude-haiku-5-5":  {Context: 1_000_000, Output: 128_000},
+	"litellm/claude-sonnet-5-5": {Context: 1_000_000, Output: 128_000},
+	"litellm/claude-opus-5-5":   {Context: 1_000_000, Output: 128_000},
+}
+
 // rolesWith builds a role table over a single fake provider named
 // "litellm", with the shipped prices.
 func rolesWith(t *testing.T, fake *Fake, edit func(*config.Config)) *Roles {
 	t.Helper()
 	cfg := config.Default()
-	cfg.Prices = testPrices
+	cfg.Prices, cfg.Models = testPrices, testModels
 	if edit != nil {
 		edit(&cfg)
 	}
@@ -37,6 +44,31 @@ func rolesWith(t *testing.T, fake *Fake, edit func(*config.Config)) *Roles {
 func answer(model string, usage Usage) FakeStep {
 	return func(Request) (Response, error) {
 		return Response{Model: model, Blocks: []Block{Text("ok")}, Stop: StopEnd, Usage: usage}, nil
+	}
+}
+
+// An answer may be all the model can write, up to the output guard
+// (limits.output_tokens), unless the request bounds it itself; a fallback
+// model gets its own size.
+func TestARequestMayHaveAllEachModelCanWriteUpToTheOutputGuard(t *testing.T) {
+	fake := NewFake(Fail(errors.New("down")), Say("b"), Say("c"))
+	roles := rolesWith(t, fake, func(cfg *config.Config) {
+		cfg.Roles[config.RoleDefault] = []string{"litellm/big", "litellm/small"}
+		cfg.Models["litellm/big"] = config.Model{Context: 1_000_000, Output: 128_000}
+		cfg.Models["litellm/small"] = config.Model{Context: 200_000, Output: 64_000}
+		cfg.Prices["litellm/big"], cfg.Prices["litellm/small"] = config.Price{Input: 1, Output: 1}, config.Price{Input: 1, Output: 1}
+		cfg.Limits.OutputTokens = 100_000
+	})
+	ctx := context.Background()
+	roles.Complete(ctx, config.RoleDefault, Request{})
+	roles.Complete(ctx, config.RoleDefault, Request{MaxTokens: 8000})
+
+	requests := fake.Requests()
+	if requests[0].MaxTokens != 100_000 || requests[1].MaxTokens != 64_000 {
+		t.Errorf("asked %d of the first model and %d of its fallback, want 100000 (the guard) and 64000 (its own)", requests[0].MaxTokens, requests[1].MaxTokens)
+	}
+	if requests[2].MaxTokens != 8000 {
+		t.Errorf("a request's own bound became %d", requests[2].MaxTokens)
 	}
 }
 

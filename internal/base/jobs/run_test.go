@@ -127,6 +127,46 @@ func TestACheckSettlesARunFromTheCheapestStepUp(t *testing.T) {
 	}
 }
 
+// A check's output over the input guard is saved whole where a run can
+// read it, and its beginning given, as a task's tool result is; the same
+// output gives the same file and note, so it still reads as unchanged and
+// no model is asked again; a new one replaces the job's earlier file.
+func TestACheckOutputOverTheInputGuardIsSavedAndStillReadsAsUnchanged(t *testing.T) {
+	model := &judgeModel{verdict: `{"relevant":false,"urgent":false,"done":false,"needs_run":false,"summary":""}`}
+	j, output, host, _ := watching(t, model)
+	host.Input = 2000
+	*output = strings.Repeat("From: supplier@example.com, Subject: offer\n", 500)
+	ctx := context.Background()
+
+	checked, err := j.runCheck(ctx, offerWatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(checked) > host.Input || !strings.Contains(checked, "too big to read at once") || !strings.HasPrefix(checked, "## mail.imap_get_latest_emails\nFrom: ") {
+		t.Fatalf("the check gave %d bytes: …%s", len(checked), checked[max(0, len(checked)-200):])
+	}
+	files, _ := filepath.Glob(filepath.Join(host.Workspace(), "checks", "offer", "result-*.txt"))
+	if saved, _ := os.ReadFile(files[0]); len(files) != 1 || !strings.HasSuffix(string(saved), *output) {
+		t.Errorf("%d files saved, want the whole output in one", len(files))
+	}
+
+	if err := j.start(ctx, offerWatch); err != nil || model.asked != 1 {
+		t.Fatalf("first look: err %v, asked %d", err, model.asked)
+	}
+	if err := j.start(ctx, offerWatch); err != nil || model.asked != 1 {
+		t.Errorf("the same output was judged again: asked %d", model.asked)
+	}
+
+	// A new output replaces the job's earlier one: only the latest is kept.
+	*output = strings.Repeat("From: other@example.com, Subject: a second offer\n", 500)
+	if _, err := j.runCheck(ctx, offerWatch); err != nil {
+		t.Fatal(err)
+	}
+	if files, _ := filepath.Glob(filepath.Join(host.Workspace(), "checks", "offer", "result-*.txt")); len(files) != 1 {
+		t.Errorf("%d check outputs kept, want only the latest", len(files))
+	}
+}
+
 func TestAChangeThatNeedsLookingIntoStartsAFullRunWithWhatWasFound(t *testing.T) {
 	model := &judgeModel{verdict: `{"relevant":true,"urgent":false,"done":false,"needs_run":true,"summary":""}`}
 	j, _, host, _ := watching(t, model)

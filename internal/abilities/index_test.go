@@ -129,8 +129,8 @@ func TestCompactSchema(t *testing.T) {
 			t.Errorf("compact schema lost %q: %s", kept, compact)
 		}
 	}
-	if len(compact) > 400 {
-		t.Errorf("a %d-character description was not cut: the compact schema is %d characters", len(long), len(compact))
+	if !strings.Contains(compact, strings.Join(strings.Fields(long), " ")) {
+		t.Errorf("a %d-character description was not kept whole: %s", len(long), compact)
 	}
 	if CompactSchema(schema) != compact {
 		t.Error("CompactSchema is not deterministic")

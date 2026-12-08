@@ -131,7 +131,7 @@ func (s *Service) pushSource(ctx context.Context, box, dir, dest string) error {
 	}
 	if output.ExitCode != 0 {
 		return fmt.Errorf("copying %s into %s failed with exit status %d: %s", dir, box, output.ExitCode,
-			tail(string(output.Stdout)+string(output.Stderr), recipeTail))
+			strings.TrimSpace(string(output.Stdout)+string(output.Stderr)))
 	}
 	return nil
 }

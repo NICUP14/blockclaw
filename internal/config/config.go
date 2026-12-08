@@ -25,6 +25,7 @@ type Config struct {
 	Roles      map[string][]string `yaml:"roles"`
 	Effort     map[string]string   `yaml:"effort"`
 	Prices     map[string]Price    `yaml:"prices"`
+	Models     map[string]Model    `yaml:"models"`
 	WorkerRole string              `yaml:"worker_role"`
 	Budget     Budget              `yaml:"budget"`
 	Limits     Limits              `yaml:"limits"`
@@ -56,6 +57,38 @@ type Price struct {
 	CacheRead float64 `yaml:"cache_read"`
 }
 
+// Model is what a model can take and write, in tokens, as its provider
+// documents it: facts about the model, not settings to tune.
+type Model struct {
+	// Context is its context window: the request and the answer together.
+	Context int `yaml:"context"`
+	// Output is the most it may write in one answer, thinking included.
+	Output int `yaml:"output"`
+}
+
+// AnswerTokens is what a request to model asks it to write at most: its
+// output, or the output guard (limits.output_tokens) when that is less.
+func (c Config) AnswerTokens(model string) int {
+	answer := c.Models[model].Output
+	if c.Limits.OutputTokens > 0 {
+		answer = min(answer, c.Limits.OutputTokens)
+	}
+	return answer
+}
+
+// InputRoom is how much of a request a role's models can all take while
+// leaving room for the longest answer they are asked for: the smallest
+// context less answer among them (models, limits.output_tokens).
+func (c Config) InputRoom(role string) int {
+	room := 0
+	for i, model := range c.Roles[role] {
+		if free := c.Models[model].Context - c.AnswerTokens(model); i == 0 || free < room {
+			room = free
+		}
+	}
+	return room
+}
+
 // Budget is the monthly spending cap and its warning thresholds.
 type Budget struct {
 	MonthlyUSD float64 `yaml:"monthly_usd"`
@@ -69,6 +102,16 @@ type Limits struct {
 	TaskTokens int      `yaml:"task_tokens"`
 	TaskSteps  int      `yaml:"task_steps"`
 	TaskTime   Duration `yaml:"task_time"`
+	// OutputTokens is the most one answer may be, thinking included: the
+	// output guard, against a model writing without end. A model's own
+	// output (models) is used when it is less.
+	OutputTokens int `yaml:"output_tokens"`
+	// InputTokens is the most one piece may put into a model's context:
+	// a tool's result, or a question to a judge. It guards against
+	// garbage, such as a huge log, being read and paid for on every step;
+	// a result over it is saved whole to a file and the model is shown its
+	// beginning.
+	InputTokens int `yaml:"input_tokens"`
 }
 
 // Context bounds what a task carries in its model context.
@@ -150,18 +193,20 @@ func Default() Config {
 		// Effort is how hard a role's model thinks. The classifier answers one
 		// narrow question; tasks are multi-step tool use.
 		Effort: map[string]string{RoleFast: "low", RoleDefault: "medium", RoleSmart: "high"},
-		// The models' prices live only in config.yaml (prices): every
-		// model a role names needs one there.
+		// The models' prices and sizes live only in config.yaml (prices,
+		// models): every model a role names needs both there.
 		WorkerRole: RoleDefault,
 		Budget:     Budget{MonthlyUSD: 200, WarnAt: []int{75, 90, 100}},
 		Limits: Limits{
-			Tasks:      3,
-			Workers:    5,
-			TaskTokens: 400_000,
-			TaskSteps:  80,
-			TaskTime:   Duration(time.Hour),
+			Tasks:        3,
+			Workers:      5,
+			TaskTokens:   400_000,
+			TaskSteps:    80,
+			TaskTime:     Duration(time.Hour),
+			InputTokens:  100_000,
+			OutputTokens: 32_000,
 		},
-		Context: Context{RecentTurnsTokens: 30_000},
+		Context: Context{RecentTurnsTokens: 400_000},
 		Supervisor: Supervisor{
 			ProbeEvery:    Duration(time.Minute),
 			Failures:      3,

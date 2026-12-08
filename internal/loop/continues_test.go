@@ -11,7 +11,6 @@ import (
 	"blockclaw/internal/guard"
 	"blockclaw/internal/provider"
 	"blockclaw/internal/store"
-	"blockclaw/internal/textutil"
 )
 
 // A task that continues an earlier one starts knowing which task that is,
@@ -138,9 +137,9 @@ func TestATaskIsNamedByTheOwnersWordsNotTheirContext(t *testing.T) {
 	if name := f.engine.TaskName(task); name != "'Look into it' (#1)" {
 		t.Errorf("name = %q", name)
 	}
-	long := strings.Repeat("word ", 30)
-	task, _ = f.engine.Submit(context.Background(), Submission{Chat: f.chat, Text: long})
-	if name := f.engine.TaskName(task); name != "'"+textutil.FirstLine(long, 100)+"' (#2)" {
-		t.Errorf("a long request is cut as /status cuts it: %q", name)
+	long := strings.Repeat("word ", 300)
+	task, _ = f.engine.Submit(context.Background(), Submission{Chat: f.chat, Text: long + "\nand a second line"})
+	if name := f.engine.TaskName(task); name != "'"+strings.TrimSpace(long)+"' (#2)" {
+		t.Errorf("a long request is named by its whole first line: %q", name)
 	}
 }

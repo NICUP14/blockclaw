@@ -313,7 +313,7 @@ func TestTheModuleOffersBackgroundAndRecall(t *testing.T) {
 	if empty := m.Background("new chat"); !strings.Contains(empty, "Nothing yet.") {
 		t.Errorf("background of a new chat = %q", empty)
 	}
-	if found, _ := m.recall("architect", 8); len(found) != 1 || !strings.Contains(found[0], "## People\n  - Ana is the architect") {
+	if found, _ := m.recall("architect"); len(found) != 1 || !strings.Contains(found[0], "## People\n  - Ana is the architect") {
 		t.Errorf("recall = %q", found)
 	}
 	// A broken index is rebuilt from the topics.
@@ -324,7 +324,7 @@ func TestTheModuleOffersBackgroundAndRecall(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.(*Memory).Close()
-	if found, _ := reopened.(*Memory).recall("architect", 1); len(found) != 1 {
+	if found, _ := reopened.(*Memory).recall("architect"); len(found) != 1 {
 		t.Errorf("after a rebuild: %v", found)
 	}
 }

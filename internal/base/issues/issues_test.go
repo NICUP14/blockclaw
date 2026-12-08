@@ -555,12 +555,14 @@ func TestListTool(t *testing.T) {
 		t.Errorf("list accepted an unknown status: %q", result.Text())
 	}
 
-	// The default limit keeps a long log out of the context.
+	// Without a limit, every open issue comes back; only the task's
+	// input guard bounds the answer.
 	for i := range 30 {
 		record(t, log, Report{Kind: "tool-failure", Where: "w", Evidence: strings.Repeat("distinct ", i+1)})
 	}
-	if got := call(t, log, 0, "list", `{}`); strings.Count(got, "\n")+1 != Defaults().List.Default {
-		t.Errorf("list returned %d lines by default, want %d", strings.Count(got, "\n")+1, Defaults().List.Default)
+	open, _ := log.List(Filter{Status: StatusOpen})
+	if got := call(t, log, 0, "list", `{}`); strings.Count(got, "\n")+1 != len(open) || len(open) < 30 {
+		t.Errorf("list returned %d lines without a limit, want all %d open", strings.Count(got, "\n")+1, len(open))
 	}
 }
 

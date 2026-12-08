@@ -23,11 +23,8 @@ type Settings struct {
 		LateAfter time.Duration `yaml:"late_after"`
 	} `yaml:"say"`
 	Ahead struct {
-		// Tasks is how many days ahead every task is told about, and
-		// reminders.list looks without a number of days.
+		// Tasks is how many days ahead every task is told about.
 		Tasks int `yaml:"tasks" max:"366"`
-		// Overview is how many days ahead /reminders looks.
-		Overview int `yaml:"overview" max:"366"`
 	} `yaml:"ahead"`
 	// MorningHour is when "tomorrow" and a date without a time ring.
 	MorningHour int `yaml:"morning_hour" min:"0" max:"23"`
@@ -41,7 +38,7 @@ type Settings struct {
 func Defaults() Settings {
 	var s Settings
 	s.Say.Every, s.Say.AgainAfter, s.Say.LateAfter = 30*time.Second, time.Hour, 10*time.Minute
-	s.Ahead.Tasks, s.Ahead.Overview = 7, 30
+	s.Ahead.Tasks = 7
 	s.MorningHour, s.TextChars, s.Later = 9, 300, time.Hour
 	return s
 }

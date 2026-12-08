@@ -4,9 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"blockclaw/internal/config"
 	"blockclaw/internal/store"
-	"blockclaw/internal/textutil"
 )
 
 // Checking a result. A model that could not do something sometimes says
@@ -56,16 +54,13 @@ type ResultFlag struct {
 var resultSchema = object("ok", boolean, "problem", str,
 	"flag", list(object("change", integer, "why", str)))
 
-// CheckResult compares a result with what ran. It is shown
-// tasks.result_check_chars of the result (the kernel's settings), and a
-// third of that of the request.
+// CheckResult compares a result with what ran. It reads the result and
+// the request whole: the result is one answer of the task's model, the
+// request the owner's words.
 func (a *Assistant) CheckResult(ctx context.Context, input ResultInput) (ResultVerdict, error) {
 	if a == nil || a.Model == nil {
 		return ResultVerdict{OK: true}, errNoModel
 	}
-	most := config.KernelSettingsOf(a.Settings).Tasks.ResultCheckChars
-	input.Result = textutil.Clip(input.Result, most)
-	input.Request = textutil.Clip(input.Request, most/3)
 	if input.Ran == nil {
 		input.Ran = []string{}
 	}

@@ -37,7 +37,7 @@ In chat, `aggregator.feeds` shows each source's last read, errors and items a we
 | `transcript` refuses a long video | It has no captions, and transcribing here is limited by the setting `audio_max_minutes` (30 by default) | Only videos with captions can be read whole; or the owner raises the setting |
 | `feeds` says config.yaml has problems | A value out of its range, not a number, an unknown name, or a file that is not valid YAML; each such setting keeps its default | `aggregator.config` names each; the owner asks Claw to correct the file ([setup.md: 4. Settings](setup.md#4-settings)) |
 | A changed setting seems not to apply | The scorer applies it at its next tick, within 5 minutes; Miniflux's polling settings when it restarts | Wait five minutes. If Miniflux still polls as before, restart it; no rebuild is needed: `sudo -u claw env INCUS_CONF=/var/lib/claw/incus incus exec claw-aggregator -- systemctl restart miniflux` |
-| The News job reports at the wrong moments | `score_every_minutes` changed, the job's schedule did not | Change the job's `schedule` to a few minutes after one of the scorer's runs ([setup.md: 3. The News job](setup.md#3-the-news-job)) |
+| A news job reports at the wrong moments | `score_every_minutes` changed, the job's schedule did not | Ask Claw to move the job's `schedule` to a few minutes after one of the scorer's runs ([setup.md: 3. News jobs](setup.md#3-news-jobs)) |
 
 ## Logs inside the container
 

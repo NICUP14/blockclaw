@@ -20,11 +20,6 @@ idle_least: 1h
 
 # A watch's check: the read-only calls that run before a full run.
 check:
-  # Characters of its output kept for next time and shown to the
-  # judgement.
-  output_chars: 24000
-  # Characters of a failed call's error, as the run sees it.
-  error_chars: 300
   # How long a job whose check keeps failing waits between full runs, so
   # a broken check does not cost one every time.
   broken_retry: 6h
@@ -32,22 +27,6 @@ check:
 # How long a run counts as running, for jobs.run and /jobs run, when its
 # end is never heard (a run the owner stopped ends without one).
 running_for: 2h
-
-# /jobs and jobs.list.
-overview:
-  # Characters of each job's prompt.
-  prompt_chars: 160
-  # Characters of each job's notes.
-  notebook_chars: 160
-
-# jobs.runs, the list of a job's runs, when the call does not say.
-runs:
-  # How far back it looks.
-  window: 168h
-  # How many runs it lists.
-  default: 30
-  # The most it lists, whatever the call asks for.
-  most: 200
 
 # Whether the jobs' reports make your phone buzz. A report its job marks
 # urgent always does.

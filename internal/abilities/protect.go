@@ -55,7 +55,7 @@ func (s *Service) lockProtected(ctx context.Context, box string) error {
 	}
 	if output.ExitCode != 0 {
 		return fmt.Errorf("the protected configuration of %s could not be locked (exit status %d: %s), so no server starts there; "+
-			"rebuild the box: claw abilities rebuild %s", box, output.ExitCode, tail(string(output.Stderr)+string(output.Stdout), 300), box)
+			"rebuild the box: claw abilities rebuild %s", box, output.ExitCode, strings.TrimSpace(string(output.Stderr)+string(output.Stdout)), box)
 	}
 	return nil
 }
@@ -80,7 +80,7 @@ func (s *Service) ProtectedPaths(ctx context.Context, box string) ([]string, err
 		return nil, fmt.Errorf("reading the protected paths of %s: %w", box, err)
 	}
 	if output.ExitCode != 0 {
-		return nil, fmt.Errorf("reading the protected paths of %s: exit status %d: %s", box, output.ExitCode, tail(string(output.Stderr), 300))
+		return nil, fmt.Errorf("reading the protected paths of %s: exit status %d: %s", box, output.ExitCode, strings.TrimSpace(string(output.Stderr)))
 	}
 	list = []string{}
 	for _, line := range strings.Split(string(output.Stdout), "\n") {
@@ -114,7 +114,7 @@ func (s *Service) WriteProtected(ctx context.Context, box, file, content string)
 		return fmt.Errorf("writing %s in %s: %w", file, box, err)
 	}
 	if output.ExitCode != 0 {
-		return fmt.Errorf("writing %s in %s: exit status %d: %s", file, box, output.ExitCode, tail(string(output.Stderr), 300))
+		return fmt.Errorf("writing %s in %s: exit status %d: %s", file, box, output.ExitCode, strings.TrimSpace(string(output.Stderr)))
 	}
 	if found, ok := s.box(box); ok {
 		for _, manifest := range found.Manifests {

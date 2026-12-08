@@ -205,7 +205,7 @@ const (
 func coreAbout(tool string) string {
 	for _, def := range CoreTools() {
 		if def.Name == tool {
-			return textutil.FirstSentence(def.Description, 200)
+			return textutil.FirstSentence(def.Description)
 		}
 	}
 	return ""

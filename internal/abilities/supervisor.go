@@ -474,7 +474,7 @@ func (s *Service) restartServers(ctx context.Context, manifests []*Manifest) err
 			return err
 		}
 		if output.ExitCode != 0 {
-			return fmt.Errorf("restarting mcp-%s: %s", manifest.Name, textutil.OneLine(string(output.Stderr), 200))
+			return fmt.Errorf("restarting mcp-%s: %s", manifest.Name, textutil.Flatten(string(output.Stderr)))
 		}
 	}
 	return nil
@@ -507,7 +507,7 @@ func (s *Service) maybeNeedsYou(unit string) {
 
 	name := unitName(unit)
 	text := fmt.Sprintf("**%s** has been failing for over %s. Claw keeps restarting it and will tell you when it works again. Last error: %s\n",
-		name, after, s.redact(textutil.OneLine(lastError, 300)))
+		name, after, s.redact(textutil.Flatten(lastError)))
 	if strings.HasPrefix(unit, remoteUnitPrefix) {
 		where := s.layout.ProtectedAbilities()
 		if manifest, ok := s.manifest(name); ok {

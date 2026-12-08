@@ -10,7 +10,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -395,71 +394,6 @@ func suggested(replies []store.Reply) string {
 		labels = append(labels, reply.Label)
 	}
 	return "Suggested replies: " + strings.Join(labels, " · ")
-}
-
-// Picked returns which of the offered replies the owner's words are, as
-// a press sends one or as they typed it: the reply's text, with spacing
-// and case aside. Words that are none of them pick nothing.
-func Picked(replies []string, words string) (int, bool) {
-	words = strings.Join(strings.Fields(words), " ")
-	for i, reply := range replies {
-		if words != "" && strings.EqualFold(strings.Join(strings.Fields(reply), " "), words) {
-			return i, true
-		}
-	}
-	return -1, false
-}
-
-// PickedSeveral returns which of the offered replies that are numbers the
-// owner's words pick together, in the order offered: "1 and 3", "1, 3",
-// "1 3" and "3,1" pick the replies 1 and 3. The words must be nothing but
-// such numbers, each once, written as offered, and the separators between
-// them: spaces, a comma, "&" or "+", and the word "and" (in English only:
-// no other words count, in any language). Anything else, a number that is
-// not offered ("10" when 1 to 3 are), any other word or character ("10
-// euros", "yes 1"), a number given twice, or a separator with no number on
-// one side, picks nothing: a number that means something else is never
-// read as a pick.
-func PickedSeveral(replies []string, words string) ([]int, bool) {
-	words = strings.NewReplacer(",", " , ", "&", " & ", "+", " + ").Replace(words)
-	var picked []int
-	symbol, and := false, false // the separators since the last number
-	for i, token := range strings.Fields(words) {
-		switch {
-		case token == "," || token == "&" || token == "+":
-			if i == 0 || symbol || and {
-				return nil, false
-			}
-			symbol = true
-		case strings.EqualFold(token, "and"):
-			if i == 0 || and {
-				return nil, false
-			}
-			and = true
-		default:
-			at := slices.Index(replies, token)
-			if at < 0 || !digits(token) || slices.Contains(picked, at) {
-				return nil, false
-			}
-			picked = append(picked, at)
-			symbol, and = false, false
-		}
-	}
-	if len(picked) == 0 || symbol || and {
-		return nil, false
-	}
-	slices.Sort(picked)
-	return picked, true
-}
-
-// digits reports whether s is a number written in the digits 0 to 9.
-func digits(s string) bool {
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return s != ""
 }
 
 // takeReverse takes the calls that undo an offer's message's changes.

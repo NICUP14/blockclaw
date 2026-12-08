@@ -8,12 +8,17 @@ import (
 	"time"
 )
 
-// prices are what every file must give: the models' prices live only in
-// config.yaml, so a file that leaves them out names each unpriced model.
+// prices are what every file must give: the models' prices and sizes
+// live only in config.yaml, so a file that leaves them out names each
+// model without them.
 const prices = `prices:
   litellm/claude-haiku-5-5:  {input: 1, output: 1}
   litellm/claude-sonnet-5-5: {input: 1, output: 1}
   litellm/claude-opus-5-5:   {input: 1, output: 1}
+models:
+  litellm/claude-haiku-5-5:  {context: 1000000, output: 128000}
+  litellm/claude-sonnet-5-5: {context: 1000000, output: 128000}
+  litellm/claude-opus-5-5:   {context: 1000000, output: 128000}
 `
 
 func TestAFileOfOnlyPricesGivesTheDefaults(t *testing.T) {
@@ -35,14 +40,38 @@ func TestAFileOfOnlyPricesGivesTheDefaults(t *testing.T) {
 	}
 }
 
-// The prices have no default: a file without them names every model a
-// role uses, so the spend is never tracked at a made-up price.
-func TestAFileWithoutPricesNamesEveryUnpricedModel(t *testing.T) {
+// The prices and sizes have no default: a file without them names every
+// model a role uses, so the spend is never tracked at a made-up price and
+// no answer is bounded by a made-up size.
+func TestAFileWithoutPricesOrSizesNamesEveryModelWithoutThem(t *testing.T) {
 	_, err := Parse(nil)
 	for _, model := range []string{"litellm/claude-haiku-5-5", "litellm/claude-sonnet-5-5", "litellm/claude-opus-5-5"} {
-		if err == nil || !strings.Contains(err.Error(), `model "`+model+`" has no entry under prices`) {
-			t.Errorf("Parse(nil): err = %v, want %s named", err, model)
+		for _, missing := range []string{"prices", "models"} {
+			if err == nil || !strings.Contains(err.Error(), `model "`+model+`" has no entry under `+missing) {
+				t.Errorf("Parse(nil): err = %v, want %s named for %s", err, model, missing)
+			}
 		}
+	}
+}
+
+// A task's turns are compacted at recent_turns_tokens, and one more piece
+// up to limits.input_tokens must still fit after that: a role whose models
+// have less room is refused, so no task runs out of room before it is
+// compacted. Every role counts: a job's task may run on any, fast included.
+func TestRecentTurnsAndOnePieceMustFitTheRoomOfEveryRole(t *testing.T) {
+	small := strings.Replace(prices, "litellm/claude-sonnet-5-5: {context: 1000000, output: 128000}",
+		"litellm/claude-sonnet-5-5: {context: 200000, output: 64000}", 1)
+	_, err := Parse([]byte(small))
+	if err == nil || !strings.Contains(err.Error(), `more than the role "default" has room for (168000`) {
+		t.Errorf("err = %v, want the default role refused for its room", err)
+	}
+	if _, err := Parse([]byte(small + "context:\n  recent_turns_tokens: 30000\n")); err != nil {
+		t.Errorf("with 30000 recent turns: %v", err)
+	}
+	fast := strings.Replace(prices, "litellm/claude-haiku-5-5:  {context: 1000000, output: 128000}",
+		"litellm/claude-haiku-5-5:  {context: 200000, output: 64000}", 1)
+	if _, err := Parse([]byte(fast)); err == nil || !strings.Contains(err.Error(), `the role "fast" has room for`) {
+		t.Errorf("err = %v, want the fast role refused for its room", err)
 	}
 }
 
@@ -162,6 +191,16 @@ func TestParseReportsMistakesWithTheirLine(t *testing.T) {
 			name: "model without a price",
 			yaml: "roles:\n  smart: [anthropic/claude-new]\n",
 			want: `line 2: model "anthropic/claude-new" has no entry under prices`,
+		},
+		{
+			name: "model without sizes",
+			yaml: "roles:\n  smart: [anthropic/claude-new]\n",
+			want: `line 2: model "anthropic/claude-new" has no entry under models`,
+		},
+		{
+			name: "sizes whose output does not fit the context",
+			yaml: "models:\n  anthropic/claude-new: {context: 1000, output: 1000}\n",
+			want: `line 2: "anthropic/claude-new" needs a positive context and output, the output smaller than the context`,
 		},
 		{
 			name: "unknown effort level",

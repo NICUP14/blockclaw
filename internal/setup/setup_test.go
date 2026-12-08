@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"gopkg.in/yaml.v3"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -21,12 +22,16 @@ import (
 	"blockclaw/internal/secrets"
 )
 
-// prices are what every config.yaml gives: the models' prices have no
-// default.
+// prices are what every config.yaml gives: the models' prices and sizes
+// have no default.
 const prices = `prices:
   litellm/claude-haiku-5-5:  {input: 1, output: 1}
   litellm/claude-sonnet-5-5: {input: 1, output: 1}
   litellm/claude-opus-5-5:   {input: 1, output: 1}
+models:
+  litellm/claude-haiku-5-5:  {context: 1000000, output: 128000}
+  litellm/claude-sonnet-5-5: {context: 1000000, output: 128000}
+  litellm/claude-opus-5-5:   {context: 1000000, output: 128000}
 `
 
 // modulePrompts is a small stand-in for the prompts the modules ship
@@ -707,6 +712,34 @@ func TestBootstrapUpdateRemovesADroppedKeyFromTheOwnersSettingsAndKeepsTheirsBes
 	}
 	if strings.Contains(m.out.String(), "removed from") || m.read(t, path) != want || m.read(t, path+UpdateSuffix) != ownersMemorySettings {
 		t.Errorf("a second --update removed something again:\n%s", m.out)
+	}
+}
+
+// A module whose shipped settings file holds comments alone has no
+// settings: --update takes every key out of the owner's file, which then
+// reads as no settings at all, and keeps theirs beside it.
+func TestBootstrapUpdateEmptiesTheOwnersSettingsWhenTheModuleHasNoneLeft(t *testing.T) {
+	m := newMachine(t)
+	m.host.Files.(fstest.MapFS)["etc/system/config.yaml"] = &fstest.MapFile{Data: []byte("# The system module's settings: it has none now.\n")}
+	if err := m.bootstrap(t, BootstrapOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	path := "/etc/claw/system/config.yaml"
+	mine := "# mine\nwindow: 24h\n\n# Entries.\ndefault: 30\nmost: 200\n"
+	m.write(path, mine)
+
+	if err := m.bootstrap(t, BootstrapOptions{Update: true}); err != nil {
+		t.Fatalf("bootstrap --update: %v\n%s", err, m.out)
+	}
+	var left map[string]any
+	if err := yaml.Unmarshal([]byte(m.read(t, path)), &left); err != nil || len(left) != 0 {
+		t.Errorf("%s = %q (%v), want no keys left", path, m.read(t, path), err)
+	}
+	if got := m.read(t, path+UpdateSuffix); got != mine {
+		t.Errorf("%s%s = %q, want the owner's file as it was", path, UpdateSuffix, got)
+	}
+	if !strings.Contains(m.out.String(), "the keys this version no longer knows: window, default, most;") {
+		t.Errorf("--update did not say what it removed:\n%s", m.out)
 	}
 }
 

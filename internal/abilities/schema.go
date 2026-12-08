@@ -18,9 +18,6 @@ import (
 // emptyObjectSchema is used for tools that declare no arguments.
 const emptyObjectSchema = `{"type":"object","properties":{}}`
 
-// maxSchemaDescription bounds each description kept in a compacted schema.
-const maxSchemaDescription = 160
-
 // noiseKeys are schema keywords that tell the model nothing it needs in
 // order to write arguments.
 var noiseKeys = map[string]bool{
@@ -28,14 +25,19 @@ var noiseKeys = map[string]bool{
 }
 
 // CompactSchema returns a tool's argument schema in the smallest form that
-// still tells the model how to call it: no metadata, descriptions cut
-// short, no whitespace. The full schema stays in the index for validation.
-func CompactSchema(schema json.RawMessage) string {
+// still tells the model how to call it: no metadata, each description
+// on one line, no whitespace. The full schema stays in the index for validation.
+func CompactSchema(schema json.RawMessage) string { return CatalogSchema(schema, 0) }
+
+// CatalogSchema is CompactSchema with each description cut to chars at a
+// word (textutil.ClipAtWord), as a box's catalog shows it; 0 keeps them
+// whole.
+func CatalogSchema(schema json.RawMessage, chars int) string {
 	var decoded any
 	if len(schema) == 0 || json.Unmarshal(schema, &decoded) != nil {
 		return emptyObjectSchema
 	}
-	compacted, err := marshalSorted(pruneSchema(decoded))
+	compacted, err := marshalSorted(pruneSchema(decoded, chars))
 	if err != nil {
 		return emptyObjectSchema
 	}
@@ -59,8 +61,9 @@ var (
 	}
 )
 
-// pruneSchema drops noise from one schema and from the schemas inside it.
-func pruneSchema(value any) any {
+// pruneSchema drops noise from one schema and from the schemas inside it,
+// and cuts each description to chars (0: whole).
+func pruneSchema(value any, chars int) any {
 	schema, ok := value.(map[string]any)
 	if !ok {
 		return value // true, false, or not a schema at all
@@ -73,14 +76,14 @@ func pruneSchema(value any) any {
 			// The usual default for tool arguments; it only adds noise.
 		case key == "description":
 			if text, ok := item.(string); ok {
-				item = textutil.OneLine(text, maxSchemaDescription)
+				item = textutil.ClipAtWord(textutil.Flatten(text), chars)
 			}
 			pruned[key] = item
 		case schemaMaps[key]:
 			if named, ok := item.(map[string]any); ok {
 				kept := make(map[string]any, len(named))
 				for name, sub := range named {
-					kept[name] = pruneSchema(sub)
+					kept[name] = pruneSchema(sub, chars)
 				}
 				item = kept
 			}
@@ -89,11 +92,11 @@ func pruneSchema(value any) any {
 			if list, ok := item.([]any); ok {
 				kept := make([]any, len(list))
 				for i, sub := range list {
-					kept[i] = pruneSchema(sub)
+					kept[i] = pruneSchema(sub, chars)
 				}
 				item = kept
 			} else {
-				item = pruneSchema(item)
+				item = pruneSchema(item, chars)
 			}
 			pruned[key] = item
 		default:

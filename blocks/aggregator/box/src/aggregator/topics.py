@@ -6,7 +6,7 @@ import time
 
 import numpy as np
 
-from . import embed, score, store
+from . import config, embed, score, store
 
 WEIGHT_STEP = 0.1
 SOURCE_MIN, SOURCE_MAX = 0.3, 2.0
@@ -20,8 +20,8 @@ def matrix(rows) -> np.ndarray:
 def compute_vector(db, embedder: embed.Embedder, name: str, description: str, keywords: list[str]) -> np.ndarray:
     """A topic's direction from its words and the feedback it has had."""
     vectors = embedder.vectors([description] + keywords)
-    examples = db.execute("SELECT relevant, vector FROM examples WHERE topic = ? ORDER BY at DESC LIMIT 200",
-                          (name,)).fetchall()
+    examples = db.execute("SELECT relevant, vector FROM examples WHERE topic = ? ORDER BY at DESC LIMIT ?",
+                          (name, config.settings().topic_examples)).fetchall()
     return score.topic_vector(vectors[0], vectors[1:], matrix([e for e in examples if e["relevant"]]),
                               matrix([e for e in examples if not e["relevant"]]))
 

@@ -239,7 +239,7 @@ func (s *Service) Summary() string {
 		case unit.Building:
 			text += fmt.Sprintf("\n%s is being built from its recipe.", unit.Unit)
 		case unit.Degraded:
-			text += fmt.Sprintf("\n%s is degraded since %s: %s", unit.Unit, unit.Since.Format("Jan 2 15:04"), textutil.OneLine(unit.Error, 200))
+			text += fmt.Sprintf("\n%s is degraded since %s: %s", unit.Unit, unit.Since.Format("Jan 2 15:04"), textutil.Flatten(unit.Error))
 		}
 	}
 	return text
@@ -288,7 +288,7 @@ func (s *Service) BoxStates() []BoxState {
 	boxes := s.BoxNames()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	firstLine := func(text string) string { return textutil.FirstLine(s.redact(text), 160) }
+	firstLine := func(text string) string { return textutil.FirstLine(s.redact(text), 0) }
 	var states []BoxState
 	for _, name := range boxes {
 		box := BoxState{Name: name, State: BoxNotReady}

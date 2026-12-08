@@ -9,10 +9,6 @@ import (
 	"unicode/utf8"
 )
 
-// maxQueryWords bounds a keyword query. A whole chat message may be passed
-// as a query; beyond a few dozen words more terms only add noise and cost.
-const maxQueryWords = 32
-
 // Words splits free text into the words a keyword index sees: runs of
 // letters and digits. Punctuation and symbols separate words and are dropped.
 func Words(text string) []string {
@@ -72,9 +68,6 @@ func distinctWords(text string) []string {
 		}
 		seen[key] = true
 		words = append(words, word)
-		if len(words) == maxQueryWords {
-			break
-		}
 	}
 	return words
 }
@@ -155,18 +148,32 @@ func FirstLine(text string, limit int) string {
 	return line
 }
 
-// FirstSentence returns the first sentence of text's first line, clipped
-// to limit characters: a tool's description in a few words.
-func FirstSentence(text string, limit int) string {
+// FirstSentence returns the first sentence of text's first line, whole:
+// a tool's description in a few words.
+func FirstSentence(text string) string {
 	line := FirstLine(text, 0)
 	if end := strings.Index(line, ". "); end >= 0 {
 		line = line[:end+1]
 	}
-	return Clip(line, limit)
+	return line
 }
 
 // OneLine puts text on one line and clips it to limit characters.
 func OneLine(text string, limit int) string { return Clip(Flatten(text), limit) }
+
+// ClipAtWord shortens text to at most limit characters, "…" included,
+// ending at the last whole word that fits (inside a word only when there
+// is none); a limit of 0 keeps it whole.
+func ClipAtWord(text string, limit int) string {
+	if limit <= 0 || utf8.RuneCountInString(text) <= limit {
+		return text
+	}
+	cut := string([]rune(text)[:limit-1])
+	if space := strings.LastIndexByte(cut, ' '); space > 0 {
+		cut = cut[:space]
+	}
+	return strings.TrimRight(cut, " ,;:.") + "…"
+}
 
 // Or returns text, or fallback when text is blank.
 func Or(text, fallback string) string {

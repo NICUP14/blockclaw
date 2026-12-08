@@ -31,18 +31,11 @@ type Settings struct {
 		PreferencesChars int `yaml:"preferences_chars"`
 		// Topics is how many of the topics that come up most it names.
 		Topics int `yaml:"topics" min:"0"`
-		// LearnedEntries bounds what one task teaches about the owner.
-		LearnedEntries int `yaml:"learned_entries"`
-		// MessagesKept and MessagesShown are the log of when the owner
-		// writes: how much is kept, and how much the model is shown.
-		MessagesKept  int `yaml:"messages_kept"`
-		MessagesShown int `yaml:"messages_shown"`
-		// MessageChars bounds one message as the model is shown it.
-		MessageChars int `yaml:"message_chars"`
+		// MessagesKept is how much of the log of the owner's messages is
+		// kept, so the file does not grow with every message.
+		MessagesKept int `yaml:"messages_kept"`
 	} `yaml:"owner"`
 	Search struct {
-		Default int `yaml:"default"`
-		Most    int `yaml:"most"`
 		// RankedRows bounds the rows read to rank topics for a recall.
 		RankedRows int `yaml:"ranked_rows"`
 		// SomeWordsShare is how well, against the best, a topic holding
@@ -60,13 +53,6 @@ type Settings struct {
 		// ForgetMost is how many entries one forget may delete: a request
 		// that matches more is too vague to be carried out safely.
 		ForgetMost int `yaml:"forget_most"`
-		// ForgetShown bounds the list shown when a forget is too vague.
-		ForgetShown int `yaml:"forget_shown"`
-		// ReadChars caps what read returns, so a long topic cannot flood
-		// the context.
-		ReadChars int `yaml:"read_chars"`
-		// TopicsListedChars bounds the topic names quoted in an error.
-		TopicsListedChars int `yaml:"topics_listed_chars"`
 	} `yaml:"tools"`
 	Topics struct {
 		// MostKB is far above what a topic of short entries reaches; a
@@ -82,26 +68,9 @@ type Settings struct {
 	Keep struct {
 		// LeastChars is the shortest stretch of turns worth a question.
 		LeastChars int `yaml:"least_chars"`
-		// Entries bounds what one stretch of turns adds.
-		Entries int `yaml:"entries"`
-		// IndexChars bounds the index of topics the question shows.
-		IndexChars int `yaml:"index_chars"`
-		// FeedbackShown is how much recent feedback of the same kind is
-		// shown with the new one, and FeedbackKept how much is kept.
-		FeedbackShown int `yaml:"feedback_shown" min:"0"`
-		FeedbackKept  int `yaml:"feedback_kept"`
-		NoteChars     int `yaml:"note_chars"`
-		GoalChars     int `yaml:"goal_chars"`
 	} `yaml:"keep"`
 	// Organise is the pass that files what was saved into topics.
 	Organise struct {
-		// ShownChars bounds the entries one question shows; what does not
-		// fit waits for a later pass.
-		ShownChars int `yaml:"shown_chars"`
-		// IndexChars bounds the index of other topics it shows.
-		IndexChars int `yaml:"index_chars"`
-		// AnswerTokens leaves room for a plan that names every entry.
-		AnswerTokens int `yaml:"answer_tokens"`
 		// AfterTask is how many questions the pass after a task may ask.
 		AfterTask int `yaml:"after_task"`
 		// Tidy bounds a pass over every topic.
@@ -112,8 +81,7 @@ type Settings struct {
 	} `yaml:"organise"`
 	// Overview is /memory.
 	Overview struct {
-		Recent     int `yaml:"recent"`
-		Topics     int `yaml:"topics"`
+		// RecentDays is how far back "learned lately" looks.
 		RecentDays int `yaml:"recent_days"`
 	} `yaml:"overview"`
 }
@@ -121,14 +89,8 @@ type Settings struct {
 // Check holds what depends on more than one value.
 func (s Settings) Check() error {
 	switch {
-	case s.Search.Default > s.Search.Most:
-		return errors.New("search.default is more than search.most")
 	case s.Shown.RecallTopicChars > s.Shown.RecallChars:
 		return errors.New("shown.recall_topic_chars is more than shown.recall_chars")
-	case s.Owner.MessagesShown > s.Owner.MessagesKept:
-		return errors.New("owner.messages_shown is more than owner.messages_kept")
-	case s.Keep.FeedbackShown > s.Keep.FeedbackKept:
-		return errors.New("keep.feedback_shown is more than keep.feedback_kept")
 	}
 	return nil
 }
@@ -139,17 +101,14 @@ func Defaults() Settings {
 	s.Shown.IndexChars, s.Shown.ChatTopicChars = 4000, 6000
 	s.Shown.RecallTopicChars, s.Shown.RecallChars, s.Shown.RecallLeast = 4000, 12000, 400
 	s.Owner.ProfileChars, s.Owner.PreferencesChars, s.Owner.Topics = 1200, 2000, 6
-	s.Owner.LearnedEntries, s.Owner.MessagesKept, s.Owner.MessagesShown, s.Owner.MessageChars = 4, 120, 40, 600
-	s.Search.Default, s.Search.Most, s.Search.RankedRows = 8, 30, 500
+	s.Owner.MessagesKept = 120
+	s.Search.RankedRows = 500
 	s.Search.SomeWordsShare, s.Search.TitleWeight = 0.4, 2
-	s.Tools.FactChars, s.Tools.ForgetMost, s.Tools.ForgetShown = 1000, 5, 15
-	s.Tools.ReadChars, s.Tools.TopicsListedChars = 8000, 600
+	s.Tools.FactChars, s.Tools.ForgetMost = 1000, 5
 	s.Topics.MostKB, s.Topics.TitleChars, s.Topics.DescriptionChars = 4096, 80, 240
-	s.Keep.LeastChars, s.Keep.Entries, s.Keep.IndexChars = 400, 8, 4000
-	s.Keep.FeedbackShown, s.Keep.FeedbackKept, s.Keep.NoteChars, s.Keep.GoalChars = 5, 30, 1500, 300
-	s.Organise.ShownChars, s.Organise.IndexChars, s.Organise.AnswerTokens = 16000, 6000, 8000
+	s.Keep.LeastChars = 400
 	s.Organise.AfterTask, s.Organise.Tidy, s.Organise.TidyEvery = 1, 12, 7*24*time.Hour
-	s.Overview.Recent, s.Overview.Topics, s.Overview.RecentDays = 12, 40, 30
+	s.Overview.RecentDays = 30
 	return s
 }
 

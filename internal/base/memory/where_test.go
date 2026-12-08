@@ -56,7 +56,7 @@ func TestRecallLoadsMatchingTopicsWholeWithinBounds(t *testing.T) {
 	f.writeFile("profile", "- The owner works at Northwind as a cabinet maker\n")
 	f.reopen()
 
-	recalled, err := f.recall("Prepare the edge bander settings for Northwind", 8)
+	recalled, err := f.recall("Prepare the edge bander settings for Northwind")
 	if err != nil || len(recalled) != 1 {
 		t.Fatalf("Recall = %q, %v; want the one topic", recalled, err)
 	}
@@ -64,11 +64,11 @@ func TestRecallLoadsMatchingTopicsWholeWithinBounds(t *testing.T) {
 	if recalled[0] != want {
 		t.Errorf("the recalled topic =\n%s\nwant it whole:\n%s", recalled[0], want)
 	}
-	if none, _ := f.recall("thanks", 8); len(none) != 0 {
+	if none, _ := f.recall("thanks"); len(none) != 0 {
 		t.Errorf("Recall of a word nothing holds = %q", none)
 	}
 
-	// Many large matching topics: the limit and the sizes hold.
+	// Many large matching topics: the sizes hold.
 	for i := range 6 {
 		var topic strings.Builder
 		for j := range 300 {
@@ -76,10 +76,7 @@ func TestRecallLoadsMatchingTopicsWholeWithinBounds(t *testing.T) {
 		}
 		f.writeFile(fmt.Sprintf("site-%d", i), topic.String())
 	}
-	if two, _ := f.recall("timber delivery", 2); len(two) != 2 {
-		t.Errorf("Recall with limit 2 returned %d topics", len(two))
-	}
-	recalled, _ = f.recall("timber delivery", 8)
+	recalled, _ = f.recall("timber delivery")
 	total := 0
 	for _, topic := range recalled {
 		if len(topic) > Defaults().Shown.RecallTopicChars+80 {

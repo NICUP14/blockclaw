@@ -19,10 +19,6 @@ import (
 // /stop and /status are never held up. The replies come back ready to
 // post; the kernel only posts them.
 
-// quickRecall is how many recalled items each module may offer the fast
-// model to pick from; a module bounds their size itself.
-const quickRecall = 300
-
 // passMessage runs the fast model over a message, as the owner. replyingTo
 // is Claw's message the owner's words answer, if any: context for the
 // pass, never the owner's words.
@@ -35,7 +31,7 @@ func (k *Kernel) passMessage(ctx context.Context, incoming chat.Incoming, canAns
 		Now:        time.Now(),
 		Chat:       incoming.Chat.Name,
 		Known:      k.builder.Known(incoming.Chat.Name),
-		Recalled:   k.recall(incoming.Text, quickRecall),
+		Recalled:   k.recall(incoming.Text),
 		Guide:      k.quickGuidance(),
 		Installed:  k.installed(),
 	})

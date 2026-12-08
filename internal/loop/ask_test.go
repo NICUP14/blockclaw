@@ -31,14 +31,15 @@ const (
 
 // Several blocked calls in one step wait for one plan, and the owner is
 // asked once: the plan first, then each call numbered with what its tool
-// does, and the agent's own words beside the calls marked as its own. A
-// yes approves the plan and allows each call.
+// does, and the agent's own words beside the calls marked as its own. The
+// answer is recorded against the plan and each call, and stays the
+// owner's message; a yes, read by the classifier, allows each call.
 func TestBlocksOfOneStepAreAskedAboutAsOnePlanAndAYesAllowsEach(t *testing.T) {
 	f := newFixture(t)
 	f.judge.decide = approvedShell
 	f.model.answer = func(call modelCall) (provider.Response, error) {
 		switch last := call.last(); {
-		case call.turns() == 0, strings.Contains(last, "The owner approved: your plan\nNothing has run yet."):
+		case call.turns() == 0, strings.Contains(last, "The owner answered: yes\nNothing has run yet"):
 			return saying("Both folders are left over from the old build.", toolShell, shellOne, toolShell, shellTwo)
 		case strings.Count(last, "was not allowed") == 2:
 			return use(toolReport, planOneTwo)
@@ -84,14 +85,15 @@ func TestBlocksOfOneStepAreAskedAboutAsOnePlanAndAYesAllowsEach(t *testing.T) {
 			t.Errorf("approvals = %+v, want an approval of exactly %s", owner.Approvals, args)
 		}
 	}
-	// The yes approved: it is no message of the owner's besides.
+	// The approvals take the answer's place as one of the owner's
+	// messages: it backs only what they cover.
 	if slices.Contains(owner.Intent, "yes") {
-		t.Errorf("messages = %q, want the approving reply only as approvals", owner.Intent)
+		t.Errorf("messages = %q, want the answer only as approvals", owner.Intent)
 	}
 }
 
-// An answer in words is the answer about the plan, and it stops it:
-// nothing blocked is done, and the agent is told the owner's words.
+// An answer that asks something approves nothing: the agent is told the
+// owner's words, and nothing blocked is done.
 func TestAnAnswerInWordsStopsThePlan(t *testing.T) {
 	f := newFixture(t)
 	f.judge.decide = approvedShell
@@ -113,24 +115,25 @@ func TestAnAnswerInWordsStopsThePlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.await(task.ID, store.TaskDone)
-	if told != "The owner answered instead: what are you deleting?\nNothing asked about was done." ||
-		strings.Contains(told, "Stop your plan") {
+	if told != "The owner answered: what are you deleting?\nNothing has run yet: a call asked about, made again, is judged against their answer." {
 		t.Errorf("the model was told %q", told)
 	}
 	if ran := f.shellsRun(); len(ran) != 0 {
 		t.Errorf("ran %q", ran)
 	}
-	// The answer is one of the owner's messages, beside the question it
-	// answers, and approves nothing.
+	// The answer is recorded against what the question asked about, in
+	// place of a message of the owner's.
 	owner := f.ownerWords(task.ID)
-	if last := len(owner.Intent) - 1; owner.Intent[last] != "what are you deleting?" || last >= len(owner.Answers) ||
-		!strings.HasPrefix(owner.Answers[last], "Claw's plan: Remove the two folders") || len(owner.Approvals) != 0 {
-		t.Errorf("owner's words = %+v, want the answer as a message beside the plan's question", owner)
+	if slices.Contains(owner.Intent, "what are you deleting?") || len(owner.Approvals) != 3 ||
+		!slices.ContainsFunc(owner.Approvals, func(approval guard.Approval) bool {
+			return approval.Reply == "what are you deleting?" && strings.HasPrefix(approval.Asked, "The plan: Remove the two folders")
+		}) {
+		t.Errorf("owner's words = %+v, want the answer only as approvals of the plan and its calls", owner)
 	}
 }
 
-// After an answer other than yes, another block of the same tool in the
-// same step gets that answer instead of a new question. The answers given
+// After an answer, another block of the same tool in the same step gets
+// that answer instead of a new question. The answers given
 // leave the inbox as they are delivered.
 func TestAnAnswerStandsForTheSameToolForTheRestOfTheStep(t *testing.T) {
 	f := newFixture(t)
@@ -154,7 +157,7 @@ func TestAnAnswerStandsForTheSameToolForTheRestOfTheStep(t *testing.T) {
 	if questions := len(f.posts()) - 1; questions != 1 {
 		t.Errorf("%d questions were posted, want one: %+v", questions, f.posts())
 	}
-	if !strings.Contains(told, "Not asked again: the owner already answered about this in this step: The owner answered instead: which mailbox?\n") {
+	if !strings.Contains(told, "Not asked again: the owner already answered about this in this step: The owner answered: which mailbox?\n") {
 		t.Errorf("the model was told %q", told)
 	}
 	if inbox, _ := f.core.Inbox(task.ID); len(inbox) != 0 {
@@ -262,17 +265,18 @@ func TestFilesWithWordsStartAtOnce(t *testing.T) {
 }
 
 // Calls made again together while they wait for a plan are asked about as
-// one question, each numbered, and the owner picks: a plain yes allows
-// none and is asked back once which, and the pick allows that call alone.
-func TestCallsMadeAgainTogetherAreAllowedOnlyAsTheOwnerPicks(t *testing.T) {
+// one question, each numbered, with All, a number for each and None
+// suggested. The answer is recorded against each call by its number, and
+// the classifier lets through the ones it approves: "2" the second alone.
+func TestCallsMadeAgainTogetherAreAllowedAsTheAnswerSays(t *testing.T) {
 	f := newFixture(t)
 	f.judge.decide = approvedShell
 	f.model.answer = func(call modelCall) (provider.Response, error) {
 		switch last := call.last(); {
 		case call.turns() == 0, strings.Count(last, "was not allowed") == 2:
 			return use(toolShell, shellOne, toolShell, shellTwo)
-		case strings.Count(last, "The owner approved only: 2. shell {\"box\":\"default\",\"cmd\":\"rm old/two\"}\n") == 2:
-			return use(toolShell, shellTwo)
+		case strings.Count(last, "The owner answered: 2\nNothing has run yet") == 2:
+			return use(toolShell, shellOne, toolShell, shellTwo)
 		case strings.Contains(last, "ran rm old/two"):
 			return say("Removed old/two.")
 		}
@@ -296,15 +300,6 @@ func TestCallsMadeAgainTogetherAreAllowedOnlyAsTheOwnerPicks(t *testing.T) {
 	if replies := labels(question.Replies); !slices.Equal(replies, []string{"All", "1", "2", "None"}) {
 		t.Errorf("replies = %q, want one per call besides All and None", replies)
 	}
-	if err := f.engine.Continue(context.Background(), task.ID, "yes", nil); err != nil {
-		t.Fatal(err)
-	}
-	f.eventually("the question asked back", func() bool { return len(f.posts()) == 2 })
-	if again := f.lastPost(); !strings.HasPrefix(again.Text, askBack) || !strings.Contains(again.Text, "2. shell {\"box\":\"default\",\"cmd\":\"rm old/two\"}") ||
-		len(again.Replies) != 4 {
-		t.Errorf("asked back %q with %d replies", again.Text, len(again.Replies))
-	}
-	f.await(task.ID, store.TaskWaiting)
 	if err := f.engine.Continue(context.Background(), task.ID, "2", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -312,12 +307,18 @@ func TestCallsMadeAgainTogetherAreAllowedOnlyAsTheOwnerPicks(t *testing.T) {
 		t.Errorf("task = %+v", done)
 	}
 	if ran := f.shellsRun(); len(ran) != 1 || !strings.HasSuffix(ran[0], ": rm old/two") {
-		t.Errorf("ran %q, want the picked command alone", ran)
+		t.Errorf("ran %q, want the call the answer names alone", ran)
 	}
-	two := `shell {"box":"default","cmd":"rm old/two"}`
-	want := guard.Approval{Asked: "The call: " + two + "\n(asked in: Claw wants to do 2 things, listed below.)", Reply: "2", Covers: guard.Cover{Call: two}}
-	if approvals := f.ownerWords(task.ID).Approvals; !reflect.DeepEqual(approvals, []guard.Approval{want}) {
-		t.Errorf("approvals = %+v, want the picked call alone", approvals)
+	if questions := len(f.posts()) - 1; questions != 1 {
+		t.Errorf("%d questions were posted, want one: an answer is never asked back", questions)
+	}
+	one, two := `shell {"box":"default","cmd":"rm old/one"}`, `shell {"box":"default","cmd":"rm old/two"}`
+	want := []guard.Approval{
+		{Asked: "Request 1: " + one + "\n(asked in: Claw wants to do 2 things, listed below.)", Reply: "2", Covers: guard.Cover{Call: one}},
+		{Asked: "Request 2: " + two + "\n(asked in: Claw wants to do 2 things, listed below.)", Reply: "2", Covers: guard.Cover{Call: two}},
+	}
+	if approvals := f.ownerWords(task.ID).Approvals; !reflect.DeepEqual(approvals, want) {
+		t.Errorf("approvals = %+v, want the answer recorded against each call", approvals)
 	}
 }
 
@@ -338,7 +339,7 @@ func approvedRequest(origin guard.Origin, action guard.Action) bool {
 	target := strings.TrimPrefix(args.Cmd, "rm ")
 	return slices.ContainsFunc(origin.Approvals, func(approval guard.Approval) bool {
 		return strings.HasPrefix(approval.Asked, "Request ") && strings.Contains(approval.Asked, ": Remove "+target+"\n(asked in: ") &&
-			approval.Covers.Covers(action.Tool, action.Quoted)
+			approval.Covers.Covers(action.Tool, action.Quoted) && replyApproves(approval)
 	})
 }
 
@@ -359,21 +360,49 @@ func removesWhatWasApproved(f *fixture, question string) {
 		switch last := call.last(); {
 		case call.turns() == 0:
 			return use(toolReport, question)
-		case strings.Contains(last, "The owner approved"):
+		case strings.Contains(last, "The owner answered: "):
 			return use(toolShell, shellOne, toolShell, shellTwo)
 		}
 		return say("Done what was allowed.")
 	}
 }
 
-// A question about one request is answered as any: a yes accepts it.
-func TestAYesApprovesAQuestionAboutOneRequest(t *testing.T) {
+// A message the owner passed on (a forward) answers nothing: no approval
+// is recorded, it is not their words, and the model is told so.
+func TestAForwardedAnswerRecordsNothing(t *testing.T) {
 	f := newFixture(t)
 	f.model.answer = func(call modelCall) (provider.Response, error) {
 		if call.turns() == 0 {
 			return use(toolReport, `{"kind":"needs_you","text":"May I send it?","requests":["Send the offer to ana@example.org"],"replies":["Yes","No"]}`)
 		}
-		return say("Sent.")
+		return say(call.last())
+	}
+	f.start()
+	task := f.submit("prepare the offer")
+	f.await(task.ID, store.TaskWaiting)
+	f.eventually("the question", func() bool { return len(f.posts()) == 1 })
+	if err := f.engine.ContinueWith(context.Background(), task.ID, FollowUp{Text: "yes, send it", Untrusted: true}); err != nil {
+		t.Fatal(err)
+	}
+	done := f.await(task.ID, store.TaskDone)
+	if !strings.HasPrefix(done.Result, "The owner answered by passing something on.") {
+		t.Errorf("the model was told %q", done.Result)
+	}
+	if owner := f.ownerWords(task.ID); len(owner.Approvals) != 0 || slices.Contains(owner.Intent, "yes, send it") {
+		t.Errorf("owner's words = %+v, want nothing of the forward", owner)
+	}
+}
+
+// An answer to a question about one request is recorded against the
+// question, in place of a message of the owner's: the classifier reads
+// what it says.
+func TestAnAnswerToAQuestionAboutOneRequestIsRecordedAgainstIt(t *testing.T) {
+	f := newFixture(t)
+	f.model.answer = func(call modelCall) (provider.Response, error) {
+		if call.turns() == 0 {
+			return use(toolReport, `{"kind":"needs_you","text":"May I send it?","requests":["Send the offer to ana@example.org"],"replies":["Yes","No"]}`)
+		}
+		return say(call.last())
 	}
 	f.start()
 	task := f.submit("prepare the offer")
@@ -382,181 +411,98 @@ func TestAYesApprovesAQuestionAboutOneRequest(t *testing.T) {
 	if replies := labels(f.lastPost().Replies); !slices.Equal(replies, []string{"Yes", "No"}) {
 		t.Errorf("replies = %q, want the agent's own", replies)
 	}
-	if err := f.engine.Continue(context.Background(), task.ID, "yes", nil); err != nil {
+	if err := f.engine.Continue(context.Background(), task.ID, "Da", nil); err != nil {
 		t.Fatal(err)
 	}
-	f.await(task.ID, store.TaskDone)
-	want := guard.Approval{Asked: "Everything the question asks\n(asked in: May I send it?\n\nSend the offer to ana@example.org)", Reply: "yes", Covers: guard.Cover{Any: true}}
-	if owner := f.ownerWords(task.ID); !reflect.DeepEqual(owner.Approvals, []guard.Approval{want}) || slices.Contains(owner.Intent, "yes") {
-		t.Errorf("owner's words = %+v, want the yes as an approval of the question with its request", owner)
-	}
-}
-
-// A yes to a question about several requests approves none of them: Claw
-// asks back once which, with the same replies, and an answer that still
-// picks none is the owner's words alone.
-func TestAYesToSeveralRequestsApprovesNoneAndAsksWhich(t *testing.T) {
-	f := newFixture(t)
-	removesWhatWasApproved(f, twoRequests)
-	f.model.answer = func(call modelCall) (provider.Response, error) {
-		if call.turns() == 0 {
-			return use(toolReport, twoRequests)
-		}
-		return say(call.last())
-	}
-	f.start()
-	task := f.submit("tidy up the old build")
-	f.await(task.ID, store.TaskWaiting)
-	f.eventually("the question", func() bool { return len(f.posts()) == 1 })
-	question := f.lastPost()
-	if !strings.Contains(question.Text, "Which may I remove?\n\n1. Remove old/one\n2. Remove old/two\n"+replyPick) ||
-		!slices.Equal(labels(question.Replies), []string{"All", "1", "2", "None"}) {
-		t.Errorf("question = %q with replies %q", question.Text, labels(question.Replies))
-	}
-	if err := f.engine.Continue(context.Background(), task.ID, "yes", nil); err != nil {
-		t.Fatal(err)
-	}
-	f.eventually("the question asked back", func() bool { return len(f.posts()) == 2 })
-	if again := f.lastPost(); !strings.HasPrefix(again.Text, askBack) || !slices.Equal(labels(again.Replies), []string{"All", "1", "2", "None"}) {
-		t.Errorf("asked back %q with %q", again.Text, labels(again.Replies))
-	}
-	f.await(task.ID, store.TaskWaiting)
-	if err := f.engine.Continue(context.Background(), task.ID, "yes, go on", nil); err != nil {
-		t.Fatal(err)
-	}
-	done := f.await(task.ID, store.TaskDone)
-	if done.Result != "The owner answered instead: yes, go on\nNothing asked about was done." {
+	if done := f.await(task.ID, store.TaskDone); done.Result != "The owner answered: Da" {
 		t.Errorf("the model was told %q", done.Result)
 	}
-	if questions := len(f.posts()) - 1; questions != 2 {
-		t.Errorf("%d questions were posted, want the question and one asked back", questions)
-	}
-	if owner := f.ownerWords(task.ID); len(owner.Approvals) != 0 {
-		t.Errorf("approvals = %+v: a yes approved several requests", owner.Approvals)
+	want := guard.Approval{Asked: "Everything the question asks\n(asked in: May I send it?\n\nSend the offer to ana@example.org)", Reply: "Da", Covers: guard.Cover{Any: true}}
+	if owner := f.ownerWords(task.ID); !reflect.DeepEqual(owner.Approvals, []guard.Approval{want}) || slices.Contains(owner.Intent, "Da") {
+		t.Errorf("owner's words = %+v, want the answer recorded against the question alone", owner)
 	}
 }
 
-// Picking one request approves that one alone: the classifier then lets
-// its call through and not the other request's.
-func TestPickingOneRequestApprovesOnlyThatRequest(t *testing.T) {
-	f := newFixture(t)
-	removesWhatWasApproved(f, twoRequests)
-	f.start()
-	task := f.submit("tidy up the old build")
-	f.await(task.ID, store.TaskWaiting)
-	if err := f.engine.Continue(context.Background(), task.ID, "2", nil); err != nil {
-		t.Fatal(err)
-	}
-	f.await(task.ID, store.TaskDone)
-	if ran := f.shellsRun(); len(ran) != 1 || !strings.HasSuffix(ran[0], ": rm old/two") {
-		t.Errorf("ran %q, want request 2's command alone", ran)
-	}
-	if shown := asked(f.ownerWords(task.ID).Approvals); !slices.Equal(shown, []string{"Request 2: Remove old/two\n(asked in: Both folders look unused. Which may I remove?)"}) {
-		t.Errorf("approved %q, want request 2 alone", shown)
-	}
-	if asked, _ := f.judge.heard(); len(asked) != 2 {
-		t.Errorf("the classifier judged %q, want both calls", asked)
-	}
-}
-
-// Several numbers in one answer approve those requests and no other: the
-// classifier then lets their calls through and blocks the request left.
-func TestPickingSeveralRequestsByNumberApprovesOnlyThose(t *testing.T) {
-	f := newFixture(t)
+// threeRemoved is a task that asks about removing three folders, then
+// tries all three and reports what ran.
+func threeRemoved(f *fixture) {
 	f.judge.decide = approvedRequest
 	f.model.answer = func(call modelCall) (provider.Response, error) {
 		switch last := call.last(); {
 		case call.turns() == 0:
 			return use(toolReport, threeRequests)
-		case strings.Contains(last, "The owner approved only: 1. Remove old/one; 3. Remove old/three\n"):
+		case strings.HasPrefix(last, "The owner answered: "):
 			return use(toolShell, shellOne, toolShell, shellTwo, toolShell, shellThree)
 		}
 		return say("Done what was allowed.")
 	}
-	f.start()
-	task := f.submit("tidy up the old build")
-	f.await(task.ID, store.TaskWaiting)
-	f.eventually("the question", func() bool { return len(f.posts()) == 1 })
-	if replies := labels(f.lastPost().Replies); !slices.Equal(replies, []string{"All", "1", "2", "3", "None"}) {
-		t.Errorf("replies = %q, want one per request besides All and None", replies)
-	}
-	if err := f.engine.Continue(context.Background(), task.ID, "1 and 3", nil); err != nil {
-		t.Fatal(err)
-	}
-	f.await(task.ID, store.TaskDone)
-	ran := f.shellsRun()
-	slices.Sort(ran)
-	if len(ran) != 2 || !strings.HasSuffix(ran[0], ": rm old/one") || !strings.HasSuffix(ran[1], ": rm old/three") {
-		t.Errorf("ran %q, want requests 1 and 3's commands alone", ran)
-	}
-	if shown := asked(f.ownerWords(task.ID).Approvals); !slices.Equal(shown, []string{
-		"Request 1: Remove old/one\n(asked in: These folders look unused. Which may I remove?)",
-		"Request 3: Remove old/three\n(asked in: These folders look unused. Which may I remove?)",
-	}) {
-		t.Errorf("approved %q, want requests 1 and 3 alone", shown)
-	}
-	if asked, _ := f.judge.heard(); len(asked) != 3 {
-		t.Errorf("the classifier judged %q, want all three calls", asked)
-	}
 }
 
-// A number that is not one of the requests', or numbers with other words,
-// or a number given twice, is no pick: it approves none, and Claw asks
-// back which.
-func TestAnAnswerThatIsNotOnlyNumbersOfTheRequestsApprovesNone(t *testing.T) {
-	for _, answer := range []string{"10", "10 euros", "yes 1", "1 1"} {
-		t.Run(answer, func(t *testing.T) {
+// An answer to a question about several requests is recorded against each
+// of them, never asked back, whatever it says; the classifier then lets
+// through the calls of the requests it approves, and blocks the rest.
+func TestAnAnswerToSeveralRequestsApprovesWhatItSays(t *testing.T) {
+	for _, c := range []struct {
+		answer string
+		ran    []string
+	}{
+		{"yes", []string{"rm old/one", "rm old/three", "rm old/two"}},
+		{"Da", []string{"rm old/one", "rm old/three", "rm old/two"}},
+		{"All", []string{"rm old/one", "rm old/three", "rm old/two"}},
+		{"2", []string{"rm old/two"}},
+		{"1 and 3", []string{"rm old/one", "rm old/three"}},
+		{"None", nil},
+		{"no, keep them", nil},
+	} {
+		t.Run(c.answer, func(t *testing.T) {
 			f := newFixture(t)
-			removesWhatWasApproved(f, threeRequests)
+			threeRemoved(f)
 			f.start()
 			task := f.submit("tidy up the old build")
 			f.await(task.ID, store.TaskWaiting)
-			if err := f.engine.Continue(context.Background(), task.ID, answer, nil); err != nil {
-				t.Fatal(err)
+			f.eventually("the question", func() bool { return len(f.posts()) == 1 })
+			question := f.lastPost()
+			if !strings.Contains(question.Text, "Which may I remove?\n\n1. Remove old/one\n2. Remove old/two\n3. Remove old/three\n"+replyPick) ||
+				!slices.Equal(labels(question.Replies), []string{"All", "1", "2", "3", "None"}) {
+				t.Errorf("question = %q with replies %q", question.Text, labels(question.Replies))
 			}
-			f.eventually("the question asked back", func() bool { return len(f.posts()) == 2 })
-			if again := f.lastPost(); !strings.HasPrefix(again.Text, askBack) {
-				t.Errorf("asked back %q", again.Text)
-			}
-			f.await(task.ID, store.TaskWaiting)
-			if approvals := f.ownerWords(task.ID).Approvals; len(approvals) != 0 {
-				t.Errorf("approvals = %+v: %q approved a request", approvals, answer)
-			}
-			if ran := f.shellsRun(); len(ran) != 0 {
-				t.Errorf("ran %q after %q", ran, answer)
-			}
-		})
-	}
-}
-
-// All approves every request.
-func TestAllOrEveryNumberApprovesEveryRequest(t *testing.T) {
-	for _, answer := range []string{"All", "1 and 2"} {
-		t.Run(answer, func(t *testing.T) {
-			f := newFixture(t)
-			removesWhatWasApproved(f, twoRequests)
-			f.start()
-			task := f.submit("tidy up the old build")
-			f.await(task.ID, store.TaskWaiting)
-			if err := f.engine.Continue(context.Background(), task.ID, answer, nil); err != nil {
+			if err := f.engine.Continue(context.Background(), task.ID, c.answer, nil); err != nil {
 				t.Fatal(err)
 			}
 			f.await(task.ID, store.TaskDone)
-			if ran := f.shellsRun(); len(ran) != 2 {
-				t.Errorf("ran %q, want both commands", ran)
+			var ran []string
+			for _, command := range f.shellsRun() {
+				_, run, _ := strings.Cut(command, ": ")
+				ran = append(ran, run)
+			}
+			slices.Sort(ran)
+			if !slices.Equal(ran, c.ran) {
+				t.Errorf("after %q ran %q, want %q", c.answer, ran, c.ran)
+			}
+			if questions := len(f.posts()) - 1; questions != 1 {
+				t.Errorf("%d questions were posted, want one: an answer is never asked back", questions)
+			}
+			if shown := asked(f.ownerWords(task.ID).Approvals); !slices.Equal(shown, []string{
+				"Request 1: Remove old/one\n(asked in: These folders look unused. Which may I remove?)",
+				"Request 2: Remove old/two\n(asked in: These folders look unused. Which may I remove?)",
+				"Request 3: Remove old/three\n(asked in: These folders look unused. Which may I remove?)",
+			}) {
+				t.Errorf("recorded %q, want the answer against each request", shown)
 			}
 		})
 	}
 }
 
-// A plan of several requests is approved request by request: the pick
-// approves its request alone, and only the calls it covers go through.
-func TestAPlanOfSeveralRequestsIsApprovedAsTheOwnerPicks(t *testing.T) {
+// A plan of several requests is answered as any question: the answer is
+// recorded against the plan, its blocked calls and each request, and the
+// classifier lets through the calls of what it approves: "1" the first
+// request's alone.
+func TestAPlanOfSeveralRequestsIsApprovedAsTheAnswerSays(t *testing.T) {
 	f := newFixture(t)
 	f.judge.decide = approvedRequest
 	f.model.answer = func(call modelCall) (provider.Response, error) {
 		switch last := call.last(); {
-		case call.turns() == 0, strings.Contains(last, "The owner approved only: 1. Remove old/one\n"):
+		case call.turns() == 0, strings.HasPrefix(last, "The owner answered: 1\n"):
 			return use(toolShell, shellOne, toolShell, shellTwo)
 		case strings.Count(last, "was not allowed") == 2:
 			return use(toolReport, `{"kind":"plan","text":"Remove the folders left over from the old build.","requests":["Remove old/one","Remove old/two"]}`)
@@ -579,10 +525,17 @@ func TestAPlanOfSeveralRequestsIsApprovedAsTheOwnerPicks(t *testing.T) {
 	if ran := f.shellsRun(); len(ran) != 1 || !strings.HasSuffix(ran[0], ": rm old/one") {
 		t.Errorf("ran %q, want request 1's command alone", ran)
 	}
-	want := guard.Approval{Asked: "Request 1: Remove old/one\n(asked in: Claw's plan: Remove the folders left over from the old build.)", Reply: "1",
-		Covers: guard.Cover{Tools: []string{"shell"}}}
-	if approvals := f.ownerWords(task.ID).Approvals; !reflect.DeepEqual(approvals, []guard.Approval{want}) {
-		t.Errorf("approvals = %+v, want %+v: the request alone, covering the tools blocked under the plan", approvals, want)
+	recorded := asked(f.ownerWords(task.ID).Approvals)
+	for _, want := range []string{
+		"Request 1: Remove old/one\n(asked in: Claw's plan: Remove the folders left over from the old build.)",
+		"Request 2: Remove old/two\n(asked in: Claw's plan: Remove the folders left over from the old build.)",
+	} {
+		if !slices.Contains(recorded, want) {
+			t.Errorf("recorded %q, want %q among them", recorded, want)
+		}
+	}
+	if !slices.ContainsFunc(recorded, func(item string) bool { return strings.HasPrefix(item, "The plan: ") }) {
+		t.Errorf("recorded %q, want the plan among them", recorded)
 	}
 }
 
@@ -724,12 +677,18 @@ func TestAnApprovalComesHeadedToTheHomeChatWhereNoChatOpens(t *testing.T) {
 	}
 }
 
-// A call a rule leaves to the owner is asked about at once, on its own:
-// no retry and no plan come first, and the classifier, which would allow
-// it, is never asked. The owner's yes runs exactly that call.
-func TestACallOnlyTheOwnerDecidesIsAskedAboutAtOnce(t *testing.T) {
-	f := newFixture(t)
-	os.WriteFile(f.layout.RulesFile(), []byte(fixtureRules+`
+// A call a rule leaves to the owner is asked about at once, alone. Their
+// answer, in any words, is recorded against exactly that call; made
+// again, the call goes to the classifier, which reads that answer and
+// nothing else of theirs, and passes it only on what the answer says.
+func TestACallOnlyTheOwnerDecidesIsAskedAboutAtOnceAndPassesOnTheirAnswer(t *testing.T) {
+	for _, c := range []struct {
+		answer string
+		ran    int
+	}{{"Da", 1}, {"no, keep it", 0}} {
+		t.Run(c.answer, func(t *testing.T) {
+			f := newFixture(t)
+			os.WriteFile(f.layout.RulesFile(), []byte(fixtureRules+`
 rules:
   - name: owner-decides-each-delete
     tool: shell
@@ -737,39 +696,46 @@ rules:
     verdict: ask
     reason: Deleting is the owner's decision, each time.
 `), 0o644)
-	f.build() // the guard reads the rules as it starts
-	f.judge.decide = func(guard.Origin, guard.Action) bool { return true }
-	f.model.answer = func(call modelCall) (provider.Response, error) {
-		switch last := call.last(); {
-		case call.turns() == 0, strings.Contains(last, "The owner approved: shell"):
-			return use(toolShell, shellOne)
-		case strings.Contains(last, "ran rm old/one"):
-			return say("Removed it.")
-		}
-		return say("unexpected turn: " + call.last())
-	}
-	f.start()
-	task := f.submit("remove old/one")
-	if got := f.await(task.ID, store.TaskWaiting, store.TaskDone); got.Status != store.TaskWaiting {
-		t.Fatalf("task = %+v; posts %+v; shells %q", got, f.posts(), f.shellsRun())
-	}
-	f.eventually("the question", func() bool { return len(f.posts()) == 1 })
-	question := f.lastPost().Text
-	for _, want := range []string{`Claw wants to: shell {"box":"default","cmd":"rm old/one"}`, "Blocked: Deleting is the owner's decision, each time."} {
-		if !strings.Contains(question, want) {
-			t.Errorf("question %q lacks %q", question, want)
-		}
-	}
-	if err := f.engine.Continue(context.Background(), task.ID, "yes", nil); err != nil {
-		t.Fatal(err)
-	}
-	if done := f.await(task.ID, store.TaskDone, store.TaskFailed); done.Result != "Removed it." {
-		t.Errorf("task = %+v", done)
-	}
-	if ran := f.shellsRun(); len(ran) != 1 {
-		t.Errorf("ran %q, want the one approved command", ran)
-	}
-	if asked, _ := f.judge.heard(); len(asked) != 0 {
-		t.Errorf("the classifier was asked about %q; only the owner decides", asked)
+			f.build() // the guard reads the rules as it starts
+			var shown []guard.Action
+			f.judge.decide = func(origin guard.Origin, action guard.Action) bool {
+				shown = append(shown, action)
+				return approvedShell(origin, action)
+			}
+			f.model.answer = func(call modelCall) (provider.Response, error) {
+				switch last := call.last(); {
+				case call.turns() == 0, strings.HasPrefix(last, "The owner answered: "):
+					return use(toolShell, shellOne)
+				case strings.Contains(last, "ran rm old/one"):
+					return say("Removed it.")
+				}
+				return say("Left it.")
+			}
+			f.start()
+			task := f.submit("remove old/one")
+			if got := f.await(task.ID, store.TaskWaiting, store.TaskDone); got.Status != store.TaskWaiting {
+				t.Fatalf("task = %+v; posts %+v; shells %q", got, f.posts(), f.shellsRun())
+			}
+			f.eventually("the question", func() bool { return len(f.posts()) == 1 })
+			question := f.lastPost().Text
+			for _, want := range []string{`Claw wants to: shell {"box":"default","cmd":"rm old/one"}`, "Blocked: Deleting is the owner's decision, each time."} {
+				if !strings.Contains(question, want) {
+					t.Errorf("question %q lacks %q", question, want)
+				}
+			}
+			if len(shown) != 0 {
+				t.Errorf("the classifier was asked before the owner answered: %+v", shown)
+			}
+			if err := f.engine.Continue(context.Background(), task.ID, c.answer, nil); err != nil {
+				t.Fatal(err)
+			}
+			f.await(task.ID, store.TaskDone, store.TaskFailed)
+			if ran := f.shellsRun(); len(ran) != c.ran {
+				t.Errorf("after %q ran %q", c.answer, ran)
+			}
+			if len(shown) != 1 || !shown[0].OwnersAnswer {
+				t.Errorf("the classifier was asked %+v, want the call made again once, on the owner's answer alone", shown)
+			}
+		})
 	}
 }

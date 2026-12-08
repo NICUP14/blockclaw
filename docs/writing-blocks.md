@@ -37,7 +37,7 @@ Read these before you write your own. Each shows one shape.
 | `cad` | A box with a stdio MCP server from a pinned AppImage, a systemd service for its display, a skill | `blocks/cad/` |
 | `web` | A VM box with an HTTP MCP server as `mcp-browser.service`, npm and Python packages pinned by hash in `box/src/`, two skills | `blocks/web/` |
 | `mail` | A protected ability whose server runs in Claw's `protected` box: `install.sh`, its step there, installing from the npm lockfile in `src/`; secrets, a job, a guide skill with `docs/` | `blocks/mail/` |
-| `aggregator` | An online container with services of its own (Miniflux and its PostgreSQL, SearXNG), its own Python MCP server in `box/src/`, tested in the build, models pinned by checksum, a timer, its settings in a protected `config.yaml` shown by its `config` tool, a job whose check needs no model, two skills. The best example of [the standard](#the-standard) | `blocks/aggregator/` |
+| `aggregator` | An online container with services of its own (Miniflux and its PostgreSQL, SearXNG), its own Python MCP server in `box/src/`, tested in the build, models pinned by checksum, a timer, its settings in a protected `config.yaml` shown by its `config` tool, a skill that makes jobs whose check needs no model, two skills in all. The best example of [the standard](#the-standard) | `blocks/aggregator/` |
 | `extras` | No box and no server: only jobs and skills, each job loading a skill that ships | `blocks/extras/` |
 
 What each one is, installs and needs is in its own `README.md` (`blocks/<name>/README.md`). This document is about how they are built.
@@ -334,7 +334,7 @@ The kernel builds the box within seconds of the folder appearing. `sudo claw sta
 
 ## Recipes
 
-A recipe runs as root in a fresh instance, after `base.sh`, as one script fed to `bash -euo pipefail`: the first failing command stops it, and so does an unset variable. It has 45 minutes. When it fails, the error holds the last 2000 characters of its output.
+A recipe runs as root in a fresh instance, after `base.sh`, as one script fed to `bash -euo pipefail`: the first failing command stops it, and so does an unset variable. It has 45 minutes. When it fails, the error holds its whole output.
 
 It runs with these variables ([reference.md: Recipes](reference.md#recipes)):
 

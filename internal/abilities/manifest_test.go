@@ -208,17 +208,12 @@ func TestACredentialInAToolsAnswerNeverReachesTheModel(t *testing.T) {
 	if strings.Contains(answer, "s3cr3t-session") || !strings.Contains(answer, "Cookie: [redacted]") || !strings.Contains(answer, "Accept: text/html") {
 		t.Errorf("answer = %q", answer)
 	}
-	// A long answer is spilled to a file: the file is redacted too.
+	// A long answer comes back whole, redacted all through: a task that
+	// saves it to a file (loop's fit) saves it redacted.
 	long := strings.Repeat("filler line\n", 4000) + "Authorization: Bearer s3cr3t-token"
 	encoded, _ := json.Marshal(map[string]string{"text": long})
-	h.call("notes.echo", string(encoded))
-	spilled, _ := filepath.Glob(filepath.Join(h.layout.TaskDir(1), "results", "*"))
-	if len(spilled) == 0 {
-		t.Fatal("the long answer was not spilled to a file")
-	}
-	for _, file := range spilled {
-		if content, _ := os.ReadFile(file); strings.Contains(string(content), "s3cr3t-token") {
-			t.Errorf("the spilled result %s holds the token", file)
-		}
+	whole := h.call("notes.echo", string(encoded)).Text()
+	if strings.Contains(whole, "s3cr3t-token") || strings.Count(whole, "filler line") != 4000 {
+		t.Errorf("the long answer holds the token or was cut: %d lines, …%s", strings.Count(whole, "filler line"), whole[len(whole)-80:])
 	}
 }

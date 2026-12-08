@@ -17,9 +17,6 @@ import (
 const KindAnthropic = "anthropic"
 
 const (
-	// defaultMaxTokens leaves room for a full answer plus the model's
-	// thinking, which counts towards the limit even when it is not shown.
-	defaultMaxTokens = 16000
 	// requestDeadline bounds one call, so a stalled connection can never
 	// hold a task forever.
 	requestDeadline = 15 * time.Minute
@@ -107,7 +104,7 @@ func (a *Anthropic) params(req Request) (anthropic.MessageNewParams, error) {
 		MaxTokens: int64(req.MaxTokens),
 	}
 	if params.MaxTokens <= 0 {
-		params.MaxTokens = defaultMaxTokens
+		return params, fmt.Errorf("model %s has no output size: give it one under models in config.yaml", req.Model)
 	}
 
 	for _, block := range req.System {

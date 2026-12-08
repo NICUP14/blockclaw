@@ -312,24 +312,19 @@ func TestCheckingAResult(t *testing.T) {
 
 // The modules in use add what their changes look like after the check's
 // instructions, as fixed text the prompt cache keeps.
-// The result check reads as much of the result as the kernel's settings
-// say, and a third of that of the request.
-func TestTheResultCheckReadsAsMuchAsTheSettingsSay(t *testing.T) {
+// The result check reads the result and the request whole.
+func TestTheResultCheckReadsTheResultAndTheRequestWhole(t *testing.T) {
 	model := &script{answers: []provider.Response{text(`{"ok":true,"problem":"","flag":[]}`)}}
 	a, _ := newAssistant(t, model)
-	a.Settings = func() config.KernelSettings {
-		s := config.KernelDefaults()
-		s.Tasks.ResultCheckChars = 30
-		return s
-	}
-	if _, err := a.CheckResult(context.Background(), ResultInput{Request: strings.Repeat("r", 100), Result: strings.Repeat("x", 100)}); err != nil {
+	request, result := strings.Repeat("r", 30_000), strings.Repeat("x", 90_000)
+	if _, err := a.CheckResult(context.Background(), ResultInput{Request: request, Result: result}); err != nil {
 		t.Fatal(err)
 	}
 	var shown ResultInput
 	json.Unmarshal([]byte(model.requests[0].Messages[0].Text()), &shown)
-	if len([]rune(shown.Result)) != 30 || len([]rune(shown.Request)) != 10 {
-		t.Errorf("the check was shown %d characters of the result and %d of the request, want 30 and 10",
-			len([]rune(shown.Result)), len([]rune(shown.Request)))
+	if shown.Result != result || shown.Request != request {
+		t.Errorf("the check was shown %d characters of the result and %d of the request, want all of both",
+			len(shown.Result), len(shown.Request))
 	}
 }
 

@@ -59,6 +59,9 @@ func (c Config) validateRoles(report reporter) {
 			if _, priced := c.Prices[model]; !priced {
 				report([]string{"roles", role}, "model %q has no entry under prices, so its spend could not be tracked", model)
 			}
+			if _, sized := c.Models[model]; !sized {
+				report([]string{"roles", role}, "model %q has no entry under models, so how much it can take and write is not known", model)
+			}
 		}
 	}
 	for _, role := range slices.Sorted(maps.Keys(c.Effort)) {
@@ -72,6 +75,11 @@ func (c Config) validateRoles(report reporter) {
 	for _, model := range slices.Sorted(maps.Keys(c.Prices)) {
 		if p := c.Prices[model]; p.Input <= 0 || p.Output <= 0 || p.CacheRead < 0 {
 			report([]string{"prices", model}, "the price of %q needs a positive input and output", model)
+		}
+	}
+	for _, model := range slices.Sorted(maps.Keys(c.Models)) {
+		if m := c.Models[model]; m.Context <= 0 || m.Output <= 0 || m.Output >= m.Context {
+			report([]string{"models", model}, "%q needs a positive context and output, the output smaller than the context", model)
 		}
 	}
 	for _, role := range []string{RoleFast, RoleDefault} {
@@ -110,6 +118,8 @@ func (c Config) validateLimits(report reporter) {
 		{[]string{"limits", "task_tokens"}, c.Limits.TaskTokens},
 		{[]string{"limits", "task_steps"}, c.Limits.TaskSteps},
 		{[]string{"limits", "task_time"}, int(c.Limits.TaskTime)},
+		{[]string{"limits", "input_tokens"}, c.Limits.InputTokens},
+		{[]string{"limits", "output_tokens"}, c.Limits.OutputTokens},
 		{[]string{"context", "recent_turns_tokens"}, c.Context.RecentTurnsTokens},
 		{[]string{"supervisor", "probe_every"}, int(c.Supervisor.ProbeEvery)},
 		{[]string{"supervisor", "failures"}, c.Supervisor.Failures},
@@ -120,6 +130,15 @@ func (c Config) validateLimits(report reporter) {
 	for _, p := range positive {
 		if p.value <= 0 {
 			report(p.path, "%s must be positive", strings.Join(p.path, "."))
+		}
+	}
+	// A task's context is compacted once its turns pass
+	// recent_turns_tokens; one more piece must still fit after that, or
+	// the task runs out of room before it is ever compacted. Any role
+	// may run a task: a job names its own, fast included.
+	for _, role := range slices.Sorted(maps.Keys(c.Roles)) {
+		if room, need := c.InputRoom(role), c.Context.RecentTurnsTokens+c.Limits.InputTokens; room > 0 && need > room {
+			report([]string{"context", "recent_turns_tokens"}, "recent_turns_tokens and limits.input_tokens together (%d tokens) are more than the role %q has room for (%d: the smallest context of its models less the answer each is asked for): lower recent_turns_tokens", need, role, room)
 		}
 	}
 }

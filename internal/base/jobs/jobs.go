@@ -75,7 +75,7 @@ func (j *Jobs) Description() string {
 
 const checkProperty = `"check":{"type":"array","items":{"type":"object","properties":{` +
 	`"tool":{"type":"string","description":"ability.tool, a tool that only looks"},` +
-	`"args":{"type":"object"}},"required":["tool"],"additionalProperties":false},` +
+	`"args":{"type":"object","description":"The tool's arguments. A string written $ and a name, such as \"$last-check\", is the value of the link [last-check](…) in the job's notebook, or empty while it has none."}},"required":["tool"],"additionalProperties":false},` +
 	`"description":"Read-only tool calls that answer the question. They are run first, without a model; a full run starts only when their output changes in a way that matters."}`
 
 // Tools implements contract.Builtin.
@@ -97,7 +97,7 @@ func (j *Jobs) Tools() []contract.Tool {
 		{Name: "delete", Effect: guard.Local, Description: "Delete a job.",
 			Schema: toolcall.Object(`"name":{"type":"string"}`, "name")},
 		{Name: "notebook", Effect: guard.Read,
-			Description: "For a run of a job: replace its notebook with what the next run needs (where to look, how to check, what was already reported).",
+			Description: "For a run of a job: replace its notebook with what the next run needs (where to look, how to check, what was already reported). Every markdown link in it, [name](value), is an argument its check reads as $name, never a link to follow.",
 			Schema:      toolcall.Object(`"text":{"type":"string","description":"The whole notebook; it replaces the old one"}`, "text")},
 		{Name: "restore", Effect: guard.Local, Description: "Put back a job as it was before a change, to undo it.",
 			Schema: toolcall.Object(`"backup":{"type":"string","description":"The backup id a change returned"}`, "backup")},
@@ -111,8 +111,8 @@ func (j *Jobs) Tools() []contract.Tool {
 		{Name: "runs", Effect: guard.Read,
 			Description: "List a job's runs, newest first: when each ran and how it went (output unchanged, not worth telling and why, told the owner, started a task, check broken).",
 			Schema: toolcall.Object(`"name":{"type":"string","description":"The job's name"},`+
-				`"since_hours":{"type":"number","minimum":0,"description":"How far back to look, in hours; defaults to a week"},`+
-				`"limit":{"type":"integer","minimum":1,"description":"The most runs to return; without it, a default number, and never more than a set most"}`, "name")},
+				`"since_hours":{"type":"number","minimum":0,"description":"How far back to look, in hours; without it, every run"},`+
+				`"limit":{"type":"integer","minimum":1,"description":"The most runs to return, newest first; without it, all"}`, "name")},
 		{Name: "run_info", Effect: guard.Read,
 			Description: "Read one run of a job whole: when it ran, how it went and why. A run that started a task names it.",
 			Schema: toolcall.Object(`"name":{"type":"string","description":"The job's name"},`+
@@ -511,7 +511,7 @@ func (j *Jobs) describe(job Job) string {
 	if job.protected {
 		text += ", protected: the owner's"
 	}
-	text += "): " + textutil.FirstLine(job.Prompt, j.limits().Overview.PromptChars)
+	text += "): " + textutil.FirstLine(job.Prompt, 0)
 	if job.Until != "" {
 		text += " — until " + job.Until
 	}
@@ -528,7 +528,7 @@ func (j *Jobs) overview() string {
 	for _, job := range jobs {
 		line := "- " + j.describe(job)
 		if job.Notebook != "" {
-			line += "\n  notes: " + textutil.FirstLine(job.Notebook, j.limits().Overview.NotebookChars)
+			line += "\n  notes: " + textutil.FirstLine(job.Notebook, 0)
 		}
 		if job.Watches() {
 			watches = append(watches, line)

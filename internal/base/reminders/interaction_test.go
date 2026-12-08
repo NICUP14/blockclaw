@@ -178,9 +178,9 @@ func TestARepeatingReminderSaidIsFollowedByItsNext(t *testing.T) {
 	}
 }
 
-// /reminders lists the coming month and counts what is later; the
-// owner's settings file sets how far ahead /reminders and the tasks look.
-func TestTheRemindersCommandListsTheComingMonthAndCountsTheRest(t *testing.T) {
+// /reminders lists every reminder still to come; the owner's settings
+// file sets how far ahead the tasks look.
+func TestTheRemindersCommandListsEveryReminderToCome(t *testing.T) {
 	r, host := openReminders(t)
 	set(t, r, "add", `{"text":"Call Ana","why":"the permit is due on Friday","at":"2026-12-02 09:00"}`)
 	set(t, r, "add", `{"text":"Pay the rent","why":"it is due on the 20th","at":"2026-12-20 09:00"}`)
@@ -190,17 +190,13 @@ func TestTheRemindersCommandListsTheComingMonthAndCountsTheRest(t *testing.T) {
 		t.Fatalf("command = %+v", command)
 	}
 	answer, err := command.Run(context.Background(), contract.CommandRequest{})
-	want := "**Reminders**, the next 30 days:\n- #1 Wed 2 Dec 09:00: Call Ana — the permit is due on Friday\n" +
-		"- #2 Sun 20 Dec 09:00: Pay the rent — it is due on the 20th\nand 1 later."
+	want := "**Reminders**\n- #1 Wed 2 Dec 09:00: Call Ana — the permit is due on Friday\n" +
+		"- #2 Sun 20 Dec 09:00: Pay the rent — it is due on the 20th\n- #3 Fri 29 Jan 2027 09:00: Renew the passport — it runs out in March"
 	if err != nil || answer != want {
 		t.Errorf("/reminders =\n%s\nwant\n%s", answer, want)
 	}
 
-	host.WriteSettings(t, "ahead:\n  overview: 7\n  tasks: 1\n")
-	answer, _ = command.Run(context.Background(), contract.CommandRequest{})
-	if want := "**Reminders**, the next 7 days:\n- #1 Wed 2 Dec 09:00: Call Ana — the permit is due on Friday\nand 2 later."; answer != want {
-		t.Errorf("/reminders with overview 7 =\n%s\nwant\n%s", answer, want)
-	}
+	host.WriteSettings(t, "ahead:\n  tasks: 1\n")
 	if seen := r.Context(context.Background(), host.Now(), "office"); seen != "" {
 		t.Errorf("with tasks 1, a task sees %q", seen)
 	}

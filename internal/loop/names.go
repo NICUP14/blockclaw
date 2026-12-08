@@ -13,10 +13,6 @@ import (
 // one the task's "On it" status shows. Every task is named the same way,
 // whoever started it.
 
-// nameChars bounds the request in a task's name: its first words, enough
-// to recognise it, as /status has always shown them.
-const nameChars = 100
-
 // TaskName is how the owner knows a task, for owner-facing text.
 func (e *Engine) TaskName(task store.Task) string {
 	return fmt.Sprintf("'%s' (#%d)", e.request(task), task.ID)
@@ -49,5 +45,5 @@ func (e *Engine) request(task store.Task) string {
 		text = strings.TrimPrefix(strings.TrimSpace(task.Goal), passedOnHeading)
 		text = strings.TrimPrefix(strings.TrimSpace(text), "> ")
 	}
-	return textutil.Or(textutil.FirstLine(text, nameChars), "the files you sent")
+	return textutil.Or(textutil.FirstLine(text, 0), "the files you sent")
 }

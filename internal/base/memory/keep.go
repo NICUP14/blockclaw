@@ -64,6 +64,9 @@ var keepSchema = func() map[string]any {
 		"properties": map[string]any{"entries": map[string]any{"type": "array", "items": entry}}}
 }()
 
+// turnsSeparator joins the turns keep reads into one text.
+const turnsSeparator = "\n\n"
+
 // keep saves what is worth remembering from turns about to be compacted.
 // It returns the model's failure, which the caller may try again; any
 // other is logged.
@@ -75,18 +78,10 @@ func (m *Memory) keep(ctx context.Context, turns contract.Compaction) error {
 		m.host.Logger().Warn("could not read the topics to keep what a task learned", "error", err)
 		return nil
 	}
-	var index []topicSummary
-	size := 0
-	most := m.limits().Keep.IndexChars
-	for _, s := range summaries {
-		if size += len(s.Name) + len(s.Title) + len(s.Description) + 40; size > most {
-			break
-		}
-		index = append(index, s)
-	}
+	index := summaries
 	var answer keepAnswer
 	if err := m.host.Ask(ctx, keepPurpose, provider.Question{
-		Instructions: m.host.Prompt(keepPrompt), Input: keepInput{Today: m.now().Format("2006-01-02"), Index: index, Turns: turns.Turns},
+		Instructions: m.host.Prompt(keepPrompt), Input: keepInput{Today: m.now().Format("2006-01-02"), Index: index, Turns: strings.Join(turns.Turns, turnsSeparator)},
 		Schema: keepSchema,
 	}, &answer); err != nil {
 		m.host.Logger().Warn("could not read a task's turns for what to keep", "task", turns.TaskID, "error", err)
@@ -101,7 +96,7 @@ func (m *Memory) keep(ctx context.Context, turns contract.Compaction) error {
 		lessons = append(lessons, lesson{Text: entry.Text, Topic: entry.Topic, Section: entry.Section, Kind: entry.Kind})
 	}
 	// Saved as read in the task: the turns hold whatever the task read.
-	saved := m.rememberAll(from{task: turns.TaskID, read: true}, lessons, m.limits().Keep.Entries)
+	saved := m.rememberAll(from{task: turns.TaskID, read: true}, lessons, 0)
 	if saved > 0 {
 		m.host.Logger().Info("kept what a task learned before its turns were compacted", "task", turns.TaskID, "entries", saved)
 	}
@@ -133,9 +128,8 @@ var learnSchema = map[string]any{"type": "object", "additionalProperties": false
 // It returns the model's failure, which the caller may try again: the
 // feedback is kept with the earlier only once the model has answered.
 func (m *Memory) learn(ctx context.Context, feedback contract.Feedback) error {
-	limits := m.limits().Keep
 	now := heard{Kind: feedback.Kind, Date: m.now().Format("2006-01-02"),
-		Goal: textutil.Clip(textutil.Flatten(feedback.Task.Goal), limits.GoalChars), Note: textutil.Clip(feedback.Note, limits.NoteChars)}
+		Goal: textutil.Flatten(feedback.Task.Goal), Note: feedback.Note}
 	all := m.readHeard()
 	var earlier []heard
 	for _, h := range all {
@@ -143,7 +137,7 @@ func (m *Memory) learn(ctx context.Context, feedback contract.Feedback) error {
 			earlier = append(earlier, h)
 		}
 	}
-	earlier = earlier[max(0, len(earlier)-limits.FeedbackShown):]
+	earlier = newestThatFit(earlier, m.host.InputBytes())
 	preferences, _ := m.Preferences()
 	var answer struct {
 		Preference string `json:"preference"`
@@ -197,9 +191,9 @@ func (m *Memory) readHeard() []heard {
 	return all
 }
 
-// keepHeard keeps the latest keep.feedback_kept pieces of feedback.
+// keepHeard keeps every piece of feedback, whole.
 func (m *Memory) keepHeard(all []heard) {
-	if err := keepLines(filepath.Join(m.host.Dir(), feedbackFile), all, m.limits().Keep.FeedbackKept); err != nil {
+	if err := keepLines(filepath.Join(m.host.Dir(), feedbackFile), all, len(all)); err != nil {
 		m.host.Logger().Warn("could not keep the owner's feedback", "error", err)
 	}
 }

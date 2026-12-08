@@ -149,8 +149,7 @@ func (l *Log) Commands() []contract.Command {
 
 // openIssues lists what is open.
 func (l *Log) openIssues(context.Context, contract.CommandRequest) (string, error) {
-	limits := l.limits().Chat
-	open, err := l.List(Filter{Status: StatusOpen, Limit: limits.Shown})
+	open, err := l.List(Filter{Status: StatusOpen})
 	if err != nil {
 		return "", err
 	}
@@ -160,7 +159,7 @@ func (l *Log) openIssues(context.Context, contract.CommandRequest) (string, erro
 	var text strings.Builder
 	text.WriteString("**Open issues**\n")
 	for _, issue := range open {
-		fmt.Fprintf(&text, "- #%d %s at %s (%d×): %s\n", issue.ID, issue.Kind, textutil.Or(issue.Where, "?"), issue.Count, textutil.FirstLine(issue.Summary, limits.SummaryChars))
+		fmt.Fprintf(&text, "- #%d %s at %s (%d×): %s\n", issue.ID, issue.Kind, textutil.Or(issue.Where, "?"), issue.Count, textutil.FirstLine(issue.Summary, 0))
 	}
 	text.WriteString("`claw issues export` on the host writes them all as markdown.")
 	return text.String(), nil

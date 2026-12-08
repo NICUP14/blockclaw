@@ -298,7 +298,8 @@ func TestSearchLimit(t *testing.T) {
 	}
 	f.writeFile("suppliers", topic.String())
 
-	for limit, want := range map[int]int{0: 8, -3: 8, 3: 3, 30: 30, 1000: 30} {
+	// Without a limit, every match.
+	for limit, want := range map[int]int{0: 50, -3: 50, 3: 3, 30: 30, 1000: 50} {
 		lines, err := f.Search("gravel", limit)
 		if err != nil || len(lines) != want {
 			t.Errorf("Search with limit %d returned %d entries, %v; want %d", limit, len(lines), err, want)
@@ -492,10 +493,9 @@ func TestReadReturnsAWholeTopic(t *testing.T) {
 	}
 
 	f.writeFile("long", strings.Repeat("- áéíñ line of filler\n", 1000))
-	got := f.ok("", "read", args{"topic": "long"})
-	head, notice, cut := strings.Cut(got, "\n[cut here")
-	if !cut || len([]rune(head)) != Defaults().Tools.ReadChars || !strings.Contains(notice, "characters") {
-		t.Errorf("a long topic came back with %d characters and notice %q", len([]rune(head)), notice)
+	// A long topic is read whole; only the task's input guard bounds it.
+	if got := f.ok("", "read", args{"topic": "long"}); strings.Count(got, "- áéíñ line of filler") != 1000 || strings.Contains(got, "cut") {
+		t.Errorf("a long topic came back with %d of its 1000 lines", strings.Count(got, "- áéíñ line of filler"))
 	}
 }
 

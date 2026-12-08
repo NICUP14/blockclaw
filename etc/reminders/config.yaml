@@ -19,11 +19,9 @@ say:
 
 # How far ahead reminders are shown, in days (at most 366).
 ahead:
-  # Every task is told about the reminders of these days; reminders.list
-  # looks this far when the call names no number of days.
+  # Every task is told about the reminders of these days. reminders.list
+  # and /reminders show every one still to come.
   tasks: 7
-  # /reminders in chat.
-  overview: 30
 
 # The hour (0 to 23) "tomorrow" and a date without a time ring.
 morning_hour: 9

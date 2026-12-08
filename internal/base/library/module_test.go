@@ -2,8 +2,6 @@ package library
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,41 +27,29 @@ func TestTheModuleKeepsDocumentsInItsWorkspaceFolder(t *testing.T) {
 	var _ contract.Closer = library
 }
 
-func TestTheSettingsFileChangesTheLimitsWithoutARestart(t *testing.T) {
+// The settings file is read again without a restart: a file with a key
+// the library no longer has is not used, and its health says so.
+func TestTheSettingsFileIsReadAgainAndABadOneIsReported(t *testing.T) {
 	host := hosttest.New(t)
-	var text strings.Builder
-	for i := range 8 {
-		fmt.Fprintf(&text, "# Article %d\nThe permit covers the roof.\n", i)
-	}
-	os.WriteFile(filepath.Join(host.Workspace(), "permit.md"), []byte(text.String()), 0o644)
-	host.WriteSettings(t, "search:\n  default: 3\n")
+	host.WriteSettings(t, "search:\n  heading_weight: 8\n")
 	opened, err := open(host)
 	if err != nil {
 		t.Fatal(err)
 	}
 	library := opened.(*Library)
 	defer library.Close()
-	found := func() int {
-		result, err := library.Call(context.Background(), "search", json.RawMessage(`{"query":"roof"}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return strings.Count(result.Text(), "permit.md#")
+	if weight := library.limits().Search.HeadingWeight; weight != 8 {
+		t.Errorf("heading_weight = %v, want the file's 8", weight)
 	}
-	if n := found(); n != 3 {
-		t.Errorf("search found %d sections with search.default 3", n)
+	if health := library.Health(context.Background()); len(health) != 0 {
+		t.Errorf("a good file is reported: %q", health)
 	}
 
-	host.WriteSettings(t, "search:\n  default: 6\n")
-	if n := found(); n != 6 {
-		t.Errorf("search found %d sections after search.default became 6", n)
+	host.WriteSettings(t, "search:\n  default: 3\n")
+	if weight := library.limits().Search.HeadingWeight; weight != 8 {
+		t.Errorf("a bad file replaced the last good settings: heading_weight %v", weight)
 	}
-
-	host.WriteSettings(t, "search:\n  default: 60\n")
-	if n := found(); n != 6 {
-		t.Errorf("a bad file replaced the last good settings: %d sections", n)
-	}
-	if health := strings.Join(library.Health(context.Background()), "\n"); !strings.Contains(health, "search.default is more than search.most") {
+	if health := strings.Join(library.Health(context.Background()), "\n"); !strings.Contains(health, `search has no setting "default"`) {
 		t.Errorf("health = %q", health)
 	}
 }

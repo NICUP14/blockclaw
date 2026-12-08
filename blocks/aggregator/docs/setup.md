@@ -6,7 +6,7 @@ Every host step here is the owner's, from the repository. The rest is done in ch
 
 - 1. Install the block
 - 2. Topics and sources, in chat
-- 3. The News job
+- 3. News jobs
 - 4. Settings
 - Starting over
 - Removing it
@@ -32,27 +32,17 @@ Nothing ships followed. The owner tells Claw what they care about; Claw sets the
 
 An export from another feed reader is an OPML file: the owner sends it in chat with a word on what to do (a file alone makes Claw ask), and Claw imports it in one call. A list of addresses in a message is imported the same way. Claw names each feed by its title and address, and does not follow a site twice: `add_site` refuses a site whose feed is already followed.
 
-From then on, every 30 minutes (by default: see [Settings](#4-settings)) Miniflux reads the feeds and the scorer scores what came in; every hour the News job reports the new stories that matter.
+From then on, every 30 minutes (by default: see [Settings](#4-settings)) Miniflux reads the feeds and the scorer scores what came in; the news jobs you ask for report the new stories that matter on their topics.
 
-## 3. The News job
+## 3. News jobs
 
-`/etc/claw/jobs/aggregator.yaml`, root's. Every hour at :05, five minutes after the scorer's run at :00, it runs `aggregator.check` without a model: one line per relevant story no digest has shown, with its headline, topic, score and number of sources. A story stays in that list until a digest shows it, it is marked seen or called not relevant, or two days pass without a new item; the job reads no digest, so the list holds the last two days' unshown stories. When the list is the same as last time, nothing more happens. When a story was added, the `fast` model reads the new lines and either posts what matters in the **News** chat, one line per story by its headline, or stays quiet; only when it cannot tell from the lines does a full run of the job follow. Its schedule is not one of the aggregator's settings: the job is Claw's, and the owner changes it there, without a rebuild. To change when it runs or what it reports:
+The block ships no job: news comes by topic, from the jobs you ask Claw for ("every hour, tell me the road project news"). Claw makes each one as the `aggregate` skill says: a job of its own on one topic (or all of them), `mode: read`, its runs on the `fast` model, in a chat named after it, a few minutes after a scorer run. Its check, without a model, calls `aggregator.check` with `since: "$last-check"` and the topic: the jobs module fills `$last-check` in from the link `[last-check](…)` in the job's notebook, so the check lists only the stories that came, or gained a source, since; when nothing did, its answer is the same as last time and no model looks. A run posts what matters, one line per story by its headline, or stays quiet, and writes into its notebook the time of the newest story the check gave, for the next check; a run that fails writes none, so the next reads from the same place. A check whose news the jobs module's quick judge settles by itself, without a run, writes nothing: the next check lists those stories again with any newer, and the judge, shown the check before, does not tell them twice. Right after making a job, Claw starts it once to write the first `[last-check](…)`, the time it was made. No job reads a digest, so a digest you ask for still shows you everything new. To see the strongest stories from long ago, ask Claw for them: its `check` without a time and with a higher `min_score` lists every relevant story kept that scores at least that much.
 
-```sh
-sudoedit /etc/claw/jobs/aggregator.yaml
-```
-
-To switch it off, keeping everything else:
-
-```sh
-sudo install -m 644 /dev/null /etc/claw/jobs/aggregator.yaml
-```
-
-Installing the block again keeps a job the owner changed or emptied. To take the block's version again: `sudo rm /etc/claw/jobs/aggregator.yaml`, then `sudo claw install aggregator`.
+To see, change or stop one, ask Claw: `jobs` lists them, and a job Claw made is Claw's to change or delete when you ask.
 
 ## 4. Settings
 
-Every number of the aggregator is in one file, the server's own, in the box's state: `/home/claw/.claw/state/aggregator/config.yaml`. How often it scores, reads sites and polls feeds; how gently it treats sites; the scoring thresholds; how long it keeps items; how much one run does; how long a video it transcribes. The build writes it with the defaults, every line commented, when it is missing, and keeps it at every rebuild after that.
+Every number of the aggregator is in one file, the server's own, in the box's state: `/home/claw/.claw/state/aggregator/config.yaml`. How often it scores, reads sites and polls feeds; how gently it treats sites; the scoring thresholds and how many of your verdicts a topic learns from (`topic_examples`); how long it keeps items; how much one run does; how long a video it transcribes. The build writes it with the defaults, every line commented, when it is missing, and keeps it at every rebuild after that: a setting a later version adds is not in yours and keeps its default until you add its line.
 
 It decides how often and how hard the aggregator reads the sites, so it is protected configuration: nothing in the box can change it, not the server, not a tool call. Only the owner changes it, in chat:
 
@@ -69,7 +59,7 @@ A change applies within five minutes, without a rebuild:
 | `feeds_every_minutes`, `feeds_per_site`, `feeds_at_once` | Miniflux reads them only at its start; it is restarted as soon as the file changes |
 | Everything else | The server and the scorer read the file again whenever it changed |
 
-After changing `score_every_minutes`, keep the News job's `schedule` a few minutes after one of the scorer's runs ([3. The News job](#3-the-news-job)). At 30 or 60 minutes, its `"5 * * * *"` already is.
+After changing `score_every_minutes`, keep each news job's `schedule` a few minutes after one of the scorer's runs ([3. News jobs](#3-news-jobs)). At 30 or 60 minutes, `"5 * * * *"` already is.
 
 A setting left out keeps its default. A value that is not a number, or out of its range, keeps its default too, and so does every setting when the file is not valid YAML; `aggregator.config` lists each problem, and `aggregator.feeds` says there are some. To go back to the defaults, ask Claw: `aggregator.config` lists every setting that differs from its default, with the default.
 

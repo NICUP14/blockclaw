@@ -68,7 +68,7 @@ A file named `box.yaml` in a box folder is the [box](#boxyaml), not a manifest. 
 | `http` | `url` (required, `http://` or `https://` with a host), `headers` (mapping) | Streamable HTTP. In a box manifest a host equal to the box's name is replaced by the instance's address (`http://notes:7101/mcp`). An install at runtime refuses any other host |
 | `cli` | `commands` (required, list of program names `^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`) | Box zone only. Each program becomes one tool; see below |
 
-A `cli` tool is named after its program with `-`, `.` and `+` turned into `_` (`make-report` becomes `make_report`); `effects` and `exclude` use that name. Its description is the program's `--help` output (or its standard error when that is empty), flattened and cut to 1500 characters. Every `cli` tool takes:
+A `cli` tool is named after its program with `-`, `.` and `+` turned into `_` (`make-report` becomes `make_report`); `effects` and `exclude` use that name. Its description is the program's `--help` output (or its standard error when that is empty), flattened onto one line. Every `cli` tool takes:
 
 | Argument | Type | Default | Meaning |
 |---|---|---|---|
@@ -222,7 +222,7 @@ install --directory --owner="$CLAW_UID" --group="$CLAW_GID" "$CLAW_STATE/notes"
 
 ### Limits and the built mark
 
-- One script may run 45 minutes. A failure reports the exit status and the last 2000 characters of its output.
+- One script may run 45 minutes. A failure reports the exit status and its whole output.
 - When every script passed, `/var/lib/claw-built` is written inside the instance, holding a fingerprint: the first 16 hex digits of the SHA-256 of `base.sh` (with `protect.sh`), `recipe.sh`, the `recipe.d` steps, the files they bring (each one's path, whether it is executable, and its content) and the values of `box.yaml`. An instance without the file was interrupted mid-build, and one whose fingerprint differs was built from something that has changed since: either is recreated and built again.
 - From its `incus init` until just before that file is written, the instance carries `user.claw.building=true` in its Incus configuration, which can be read while it is stopped. One that carries it is never used for tools: an instance Incus finished on its own after Claw stopped (stopped, without its mounts) is deleted and made afresh.
 - A server a recipe installs to run over HTTP is expected to be the systemd unit `mcp-<name>.service`; the supervisor restarts it by that name. `EnvironmentFile=/etc/claw/env` gives it the environment every command in the instance has.
@@ -267,7 +267,7 @@ A folder in the open plugin layout, installed with `sudo claw abilities add plug
 |---|---|---|---|
 | `name` | yes | string | Turned into a valid name: lower-case, runs of other characters become one dash, leading digits dropped, at most 41 characters |
 | `version` | no | string | Recorded; without it, the source's version |
-| `description` | no | string | Each server's line in its box's catalog, cut to 160 characters; without it `Tools of the <name> plugin` |
+| `description` | no | string | Each server's line in its box's catalog, on one line; without it `Tools of the <name> plugin` |
 | `mcpServers` | no | the server map, or a path (string) to a file holding it | Where the servers are; without it `.mcp.json` |
 | `claw.box` | no | string | The box the servers go into. Without it, the box asked for at install, else one named after the plugin |
 | `claw.internet` | no | boolean | Outside network access for a box the plugin creates |
@@ -327,7 +327,7 @@ description: Plot drawing sheets to PDF with the drawing tools
 | Field | Required | Allowed values | What it does |
 |---|---|---|---|
 | `name` | no | `^[a-z][a-z0-9-]{0,40}$` | The skill's name; without it, the folder's name. An install refuses a `name` other than the one asked for |
-| `description` | yes | text | The skill's line in the list of skills, or in its box's catalog. Flattened to one line and cut to 1024 characters, the Agent Skills limit (the 1024th becomes `…`) |
+| `description` | yes | text | The skill's line in the list of skills, or in its box's catalog. Flattened to one line and kept up to 1024 characters, the Agent Skills limit (the 1024th becomes `…`); a list of skills and a box's catalog show its first `catalog.description_chars` (300, [Kernel settings](#kernel-settings)), cut at a word |
 
 - The front matter is the YAML between a first line `---` and the next `---` line. Other keys are ignored. A byte-order mark and Windows line ends are accepted.
 - Skills are read from `/etc/claw/skills/<name>` (the owner's) and `/var/lib/claw/skills/<name>` (installed). The owner's wins over an installed one of the same name.
@@ -382,7 +382,7 @@ One YAML file per job, named `<name>.yaml` after its job. Read strictly. Code: `
 | `role` | no | a role in `config.yaml`'s `roles` | `default` | The model role its runs use. The work decides it: `fast` for a simple check, `smart` for hard work |
 | `until` | no | text | | Makes it a watch that ends when this is so |
 | `check` | no | list of `{tool: ability.tool, args: {…}}` | | Read-only calls run first, without a model |
-| `notebook` | no | text | | What earlier runs kept for the next one |
+| `notebook` | no | text | | What earlier runs kept for the next one. Its markdown links are the job's arguments, which its `check` reads as `$name` ([The check](#the-check)) |
 | `keep_notebook` | no | `true` or `false` | `true` | `false`: no notebook is asked for, accepted or shown |
 | `intent` | no | list of strings | the job's `prompt`, for the owner's jobs | The owner's words its runs are judged against (the code calls them intent). `jobs.save` sets it to the messages that asked for the job |
 
@@ -420,7 +420,8 @@ The binary holds no job: a shipped job's schedule and prompt change in its file 
 ### The check
 
 - Each call must name a tool whose effect is `read` and whose arguments fit its schema. `jobs.save` refuses anything else: `check 1 (notes.send) cannot run without a model: notes.send does more than look (it is external)`.
-- The calls run in order; their outputs, each under `## <tool>`, are joined and cut to 24000 characters (`check.output_chars`).
+- A string argument written `$` and a name beginning with a letter, such as `"$last-check"`, is filled in from the job's notebook, where every markdown link is an argument: `[last-check](2026-12-07T10:05:12+02:00)`, or `[topic](<Road projects>)` for a value with spaces. The first link of a name counts; one the notebook does not hold is `""`. The job's file keeps `$last-check`; a run changes the value by rewriting its notebook (`jobs.notebook`), and the owner by asking for a run that does (`jobs.run` with a `request`). Code: `internal/base/jobs/arguments.go`. A job whose check must not be steered by its runs writes no `$…` in it; one that must carry nothing from one run to the next has `keep_notebook: false`.
+- The calls run in order; their outputs, each under `## <tool>`, are joined whole; an output larger than the input guard (`limits.input_tokens`) is saved whole to `/home/claw/.claw/modules/jobs/checks/<job>/` (the module's workspace folder) and its beginning given, with the file's path, as a task's tool result is. Each job keeps only its latest such file; an earlier one stays while a run of the job is going.
 - Output identical to last time: the run ends, no model is asked.
 - Changed output: the `fast` model judges it with `prompts/jobs/watch.md` and answers:
 
@@ -540,10 +541,10 @@ Code: `internal/base/memory/tools.go`.
 | Tool | Effect | Arguments | Limits and notes |
 |---|---|---|---|
 | `save` | local | `text` (required), `topic`, `section`, `kind`: `profile`, `preference`, `person`, `date`, `fact` (default), `replaces` | `text` at most 1000 characters. No topic: it waits in `unsorted`. `profile` and `preference` always go to those topics; a preference's `section` is one of `How to write to me`, `Corrections`, `Attention`, `Choices` |
-| `forget` | local | `text` (required, words that must all be in the entry), `exact` (boolean), `topic` | Deletes at most 5 entries (`tools.forget_most`), archived ones included (a `topic` covers its archive); more matches delete nothing and list up to 15 candidates |
-| `search` | read | `query` (required), `limit` 1–30 | Default 8. Also finds the entries the tidy archived, under `archive/<topic>` and a section that says the day |
-| `read` | read | `topic` (required) | First 8000 characters of the topic (`tools.read_chars`) |
-| `recent` | read | `days` 1–90 | Default 1 |
+| `forget` | local | `text` (required, words that must all be in the entry), `exact` (boolean), `topic` | Deletes at most 5 entries (`tools.forget_most`), archived ones included (a `topic` covers its archive); more matches delete nothing and list every candidate |
+| `search` | read | `query` (required), `limit` | Without `limit`, every match, best first. Also finds the entries the tidy archived, under `archive/<topic>` and a section that says the day |
+| `read` | read | `topic` (required) | The whole topic |
+| `recent` | read | `days` | Default 1 |
 | `organise` | local | `topics` (list; none means all), `tidy` (boolean: also archive stale entries) | Runs by itself after every task that saved something |
 | `restore` | local | `lines` (`{topic, section, line}`), `documents` (`{topic, text, expect}`) | What the owner's Undo runs after save, forget or organise; refused in a task |
 
@@ -554,7 +555,7 @@ Code: `internal/base/reminders/tools.go`, `reminders.go`.
 | Tool | Effect | Arguments | Limits and notes |
 |---|---|---|---|
 | `add` | local | `text` (required), `why` (required: what it is for, said with it), `at` (required), `repeat`: `daily`, `weekly`, `monthly`, `yearly`, `chat` | `text` and `why` at most 300 characters each (`text_chars`). `at` in local time: `2026-12-04 09:00`, `2026-12-04T09:00`, with seconds, RFC 3339, or a date alone for 09:00 (`morning_hour`). Not more than a minute in the past. The same text at the same time twice is set once. Without `chat`, it is said in Reminders, opened the first time |
-| `list` | read | `days` 1–366 | Default 7; also lists those said but not marked done |
+| `list` | read | `days` | Without `days`, every reminder still to come; also lists those said but not marked done |
 | `done` | local | `id` or `text` | The reminder by its number, or by its text or words of it; words that fit several are refused with the list |
 | `snooze` | local | `id` or `text`, `minutes` (≥ 1) or `until` (a local time) | One of the two times |
 | `cancel` | local | `id` or `text` | |
@@ -571,10 +572,10 @@ Code: `internal/base/jobs/jobs.go`.
 | `list` | read | none | |
 | `save` | local | `name` (required), `schedule`, `prompt`, `chat`, `mode` (`read`), `role`, `until`, `notify` (`digest`), `check` | Creates, or changes only what is given. An empty `mode`, `until` or `notify` clears it. Refused for a protected job, and with a `check` from a run of the same job |
 | `delete` | local | `name` (required) | Keeps a backup for `restore` |
-| `notebook` | read | `text` (required, the whole notebook) | Only inside a run of a job that keeps a notebook; replaces it. Refused with a `check`: no run changes its job's check |
+| `notebook` | read | `text` (required, the whole notebook) | Only inside a run of a job that keeps a notebook; replaces it. Its markdown links are the job's arguments. Refused with a `check`: no run changes its job's check |
 | `restore` | local | `backup` (required, the id a change returned) | |
 | `run` | local | `name` (required), `request` | Starts one full run now, as its schedule would (same role, mode, chat and notebook), without its check; the schedule and next run are unchanged. `request` is what the owner asks this run also to do, in the agent's words: the run's goal has it under `# The owner asks this run also` after the job's prompt, and the run is judged against the job's own owner's words (its `intent`) plus the owner's messages of the task that asked. Works for every job, the owner's too. Refused for an unknown job, one switched off on the host (an empty file in `/etc/claw/jobs`), and one whose run started within 2 hours (`running_for`) and has not ended; one switched off in chat runs once and stays off. The owner's `/jobs run <name>` does the same, without a request |
-| `runs` | read | `name` (required), `since_hours` (default 168), `limit` 1–200 (default 30) | The job's runs, newest first: number, time, how it went (`unchanged`, `not worth telling`, `told the owner`, `started a task`, `check broken`, `check broken, waiting`, `could not go on`), the task it started, and why: the judge's reason, what it told the owner, the check's error. Kept like tasks; deleted with the job, or when a watch ends |
+| `runs` | read | `name` (required), `since_hours`, `limit` | The job's runs, newest first; without `since_hours` or `limit`, every one: number, time, how it went (`unchanged`, `not worth telling`, `told the owner`, `started a task`, `check broken`, `check broken, waiting`, `could not go on`), the task it started, and why: the judge's reason, what it told the owner, the check's error. Kept like tasks; deleted with the job, or when a watch ends |
 | `run_info` | read | `name` (required), `run` (required, its number) | One run whole; one that started a task names it, to read with `system` action `task` |
 | `switch` | local | `name` (required), `on` (required, boolean) | Switches any job off or on, protected ones included, without touching its file. Switched off, it does not run on its schedule or when idle, `run` (and `/jobs run`) still runs it once and it stays off, and `list` and `/jobs` show it as `switched off in chat`; switched on, it runs at its next slot, never for one it missed. Refused to switch on a job switched off on the host (an empty file in `/etc/claw/jobs`) |
 
@@ -584,11 +585,11 @@ Code: `internal/base/library/tools.go`.
 
 | Tool | Effect | Arguments | Limits and notes |
 |---|---|---|---|
-| `add` | local | `path` (required), `markdown` | `markdown` required unless the file is `.md`, `.markdown` or `.txt`. The rendering may be up to 64 MiB (`documents.most_mb`); split at its headings into sections of at most 6000 characters (`documents.section_chars`) |
+| `add` | local | `path` (required), `markdown` | `markdown` required unless the file is `.md`, `.markdown` or `.txt`. The rendering, of any size, is split at its headings into sections, each everything under its heading. A document indexed by an earlier version keeps its sections as they were (parts of at most 6000 characters, headings of at most 120, none above 64 MiB) until its file changes or it is added again |
 | `list` | read | none | |
-| `outline` | read | `document` (required) | At most 200 headings; long outlines show the top two levels |
-| `search` | read | `query` (required), `document`, `limit` 1–20 | Default 5; an excerpt of 200 characters per section |
-| `read` | read | `section` (required), such as `manual.pdf#12` | One section, at most about 6000 characters |
+| `outline` | read | `document` (required) | Every heading |
+| `search` | read | `query` (required), `document`, `limit` | Without `limit`, every match, best first; each with its section's whole text |
+| `read` | read | `section` (required), such as `manual.pdf#12` | One section, whole |
 | `remove` | local | `document` (required) | Returns a `restore` call as its Undo; the files wait in the module's folder for 30 days |
 | `restore` | local | `removed` (required, what `remove` returned) | Puts a removed document back as it was; returns a `remove` as its Undo. `add` of a new document returns a `remove` the same way |
 
@@ -599,7 +600,7 @@ Code: `internal/base/issues/tools.go`.
 | Tool | Effect | Arguments | Notes |
 |---|---|---|---|
 | `report_issue` | read | `kind` (required), `summary` (required), `where`, `evidence`, `suggested_fix` | The same problem again raises the count of the known issue |
-| `list` | read | `status`: `open` (default), `fixed`, `ignored`; `limit` 1–100 (default 20); `since_hours` | |
+| `list` | read | `status`: `open` (default), `fixed`, `ignored`; `limit`; `since_hours` | Without `limit` or `since_hours`, every issue of the status |
 
 `kind` is one of `tool-failure`, `timeout`, `missing-ability`, `skill-gap`, `false-block`, `cost-spike`, `user-flagged`. A site that refuses access is a `tool-failure`. No tool closes an issue: that is the owner's.
 
@@ -609,9 +610,9 @@ Code: `internal/base/system/system.go`. The kernel's own state, built by the ker
 
 | Tool | Effect | Arguments | Notes |
 |---|---|---|---|
-| `tasks` | read | `since_hours` (default 24), `limit` 1–200 (default 30) | |
+| `tasks` | read | `since_hours`, `limit` | Without them, every task, newest first |
 | `task` | read | `task` (required), `offset`, `limit` | One task: the owner's request (the owner's words it is judged against), what it started with, its result, its conversation (what it wrote, each call with its arguments, each result headed "(Content read from outside)"), the task it continues, and where its work folder is now: `tasks/<id>`, `archive/<id>` once retention moved it, or no longer kept. Read in parts by lines like `files` read: `offset` the first line, `limit` how many, 400 by default |
-| `audit` | read | `since_hours`, `limit`, `task`, `verdict`: `allow` or `block`, `tool` (a name, or a prefix ending in `*`) | |
+| `audit` | read | `since_hours`, `limit`, `task`, `verdict`: `allow` or `block`, `tool` (a name, or a prefix ending in `*`) | Without `since_hours` or `limit`, every matching call, newest first |
 | `spend` | read | none | This month, by chat, role and ability |
 | `abilities` | read | none | The installed abilities with their status, and any box that is degraded or being built |
 | `health` | read | none | The same checks as `claw doctor`, run inside the service without root, so those that need root are `skip`. Never the active checks of `sudo claw doctor --deep` ([operations.md: Verifying a host](operations.md#verifying-a-host)) |
@@ -642,16 +643,16 @@ The five tools every task is given. Beside them it gets one tool per box, whethe
 | `load_skill` | read | `name` (required) | Returns the skill's instructions ([What load_skill returns](#what-load_skill-returns)) |
 | `shell` | local | `cmd` (required), `box`, `cwd`, `timeout_seconds` (1–3600) | Runs programs and skill scripts, only for what no skill, box's tool or module's tool does. Runs `bash -c` in `box`, by default the `shell_box` (`default`), never on the host, and never in a box that allows secrets (`protected`). `cwd` defaults to the task's work folder in that box, `/home/claw/.claw/state/<box>/tasks/<id>`, made on first use and kept from one call to the next, and deleted 14 days after its last change; the command writes only there, in the box's state and its share folder (in `home`, the whole workspace), and reads no other box's state. `CLAW_STATE`, `CLAW_SHARE` and `CLAW_BOX` name the two folders and the box. Timeout default `supervisor.tool_timeout` (60 s), at most 1 hour |
 | `files` | read (`read`, `list`), local (`write`, `append`, `send`) | `action` (required), `path` (required), `content`, `offset` (≥ 1), `limit` (≥ 1) | See below |
-| `spawn` | read | `brief` (required), `role` | Starts a worker with its own small context; several in one step run in parallel. `role` is a role from `config.yaml` (`smart` for a part that needs deep thinking); left out, `worker_role`; an unknown role, or `fast`, is refused, naming the roles there are. A worker may use a quarter of the task's token limit, cannot spawn, report or send files, and cannot ask the owner: a blocked action goes back to the lead in its finding |
+| `spawn` | read | `brief` (required), `role` | Starts a worker with its own small context; several in one step run in parallel. `role` is a role from `config.yaml` (`smart` for a part that needs deep thinking); left out, `worker_role`; an unknown role, or `fast`, is refused, naming the roles there are. A worker shares its task's token limit, cannot spawn, report or send files, and cannot ask the owner: a blocked action goes back to the lead in its finding |
 | `report` | read | see below | Posts to the owner |
 
 ### files
 
 | `action` | What it does |
 |---|---|
-| `read` | Text: lines `offset` to `offset+limit-1` (default 400 lines from line 1), at most 256 KiB, headed `<path> (lines a-b of n)`. `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` up to 20 MB are returned as an image. Binary files are named, not read |
-| `list` | A folder's entries with sizes, at most 200 |
-| `write`, `append` | Creates or changes a file, making its folders. Refused in a built-in module's workspace folder (`/home/claw/.claw/modules/memory` and the like) and in the boxes' states (`/home/claw/.claw/state`), except a box's protected configuration: there `write` (not `append`) of text whose question to the owner fits one message of their channel (its own limit, 4096 on Telegram), without a secret's value, by the lead (not a worker, not a read-only job), always asks the owner, quoting the box, the path and the content, without the rules or the classifier. A yes writes it through root inside the instance and locks it again; the audit log says `decided_by: owner` |
+| `read` | Text: lines `offset` to `offset+limit-1` (default: every line from `offset`, which defaults to 1), headed `<path> (lines a-b of n)`; a read that would be larger than the input guard (`limits.input_tokens` in `config.yaml`, in bytes as the token estimate counts them (`provider.TextBytes`: four bytes a token, less a block's fixed share)) stops there and says in which line, to read on from there. `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` up to 20 MB are returned as an image. Binary files are named, not read |
+| `list` | A folder's entries with sizes, all of them |
+| `write`, `append` | Creates or changes a file, making its folders. Refused in a built-in module's workspace folder (`/home/claw/.claw/modules/memory` and the like) and in the boxes' states (`/home/claw/.claw/state`), except a box's protected configuration: there `write` (not `append`) of text whose question to the owner fits one message of their channel (its own limit, 4096 on Telegram), without a secret's value, by the lead (not a worker, not a read-only job), always asks the owner, quoting the box, the path and the content, without the rules. When the classifier, shown their answer about exactly that write and nothing else of theirs, reads it as approving, it is written through root inside the instance and locked again; the audit log says `decided_by: classifier` |
 | `send` | Attaches the file to the next report or the result. Not for workers |
 
 `path` is inside the workspace (a relative path starts at `/home/claw/.claw`). `read` and `list` also open, read-only, as plain reads: `/opt/claw/skills/owner/…` and `/etc/claw/skills/…`, each module's folder `/etc/claw/<module>` (such as `/etc/claw/jobs`), and the files `/etc/claw/config.yaml`, `/etc/claw/rules.yaml` and `/etc/claw/litellm.yaml`. A path that leaves one of those through `..` or a link is refused.
@@ -664,7 +665,7 @@ The five tools every task is given. Beside them it gets one tool per box, whethe
 | `kind` | `update` (default), `result`, `failed`, `needs_you`, `nothing`, `plan` | `update` posts silently and the task goes on; `result` and `failed` end the task; `needs_you` asks and waits, without a task slot; `nothing` ends a task a module started (such as a job's run) without posting (refused in the owner's own tasks); `plan`, only after an action was blocked, puts the agent's plan to the owner once with the blocked calls, and waits like `needs_you` (refused when nothing is blocked) |
 | `files` | list of workspace paths | Attached |
 | `replies` | list of strings | Short replies suggested under the message (`update`, `result`, `failed`, `needs_you`). A press sends that text as the owner's reply to it |
-| `requests` | list of strings | For `needs_you` and `plan`: the separate requests the owner is asked to approve. With several, they are listed numbered and the owner picks: the replies are `All`, one number per request and `None` (the agent's `replies` are not used), and the owner may send several numbers in one answer ("1 and 3"); a plain yes approves none, and Claw asks back once which. With one or none, the question is answered as any |
+| `requests` | list of strings | For `needs_you` and `plan`: the separate requests the owner is asked to approve. With several, they are listed numbered, with `All`, one number per request and `None` as suggested replies (the agent's `replies` are not used); the owner's answer, a suggested reply or their own words ("1 and 3", "only the first"), is recorded against each request, and the classifier reads how far it approves each. With one or none, the question is answered as any |
 | `default` | string | For `needs_you`: what happens without an answer |
 | `deadline` | duration, such as `30m`, `2h` | For `needs_you`: how long to wait, at most 24 h. Default 1 h with a `default`, 24 h without. Without an answer the task goes with its `default`, or else stops, as when the owner stops it |
 | `important` | boolean | For the result of a task a module started: worth a notification, at the module's normal level (`contract.Level`) |
@@ -720,13 +721,13 @@ Instructions in `/etc/claw/prompts`, root's: Claw's own at its top, and each bui
 | `memory/keep.md` | memory | before a task's older turns are summarised away | Which facts from those turns are kept |
 | `memory/preference.md` | memory | the owner presses Undo, reacts 👎 or uses `/issue` (kinds `undo`, `disliked`, `note`) | Whether a lasting preference is saved, and under which section |
 | `memory/owner.md` | memory, at the head of its "The owner" section | every task and the message pass | How the agent uses what memory knows of the owner: their name and work, how to write to them, what deserves their attention, corrections, and that none of it is a permission |
-| `compact.md` | the chat summary | Claw is idle and a chat's summary is over 2400 characters | How a chat's rolling summary is shortened |
+| `compact.md` | the chat summary | Claw is idle and a chat's summary is over `chats.compact_above_chars` (2400) of the kernel's settings | How a chat's rolling summary is shortened |
 | `task-compact.md` | the task's own model, as its last message | a task's turns passed `context.recent_turns_tokens` | What the summary that replaces a long task's turns keeps. Without the file the task stops |
 | `chat-log.md` | the task's own model, as its last message | a task of more than two steps finished well | What the one paragraph for the chat's summary says. Without the file the task is summed up from its request and result |
 
 `claw doctor` fails when one of these files is missing.
 
-What the agent reads after a block, after the owner answers a question about one (or a `needs_you` question), and when the result check flags a change is no prompt file: the code writes what happened, as facts ("Blocked: <call> was not allowed. <reason>", "The owner said no. Nothing asked about was done.", "The result check flags: <change>, because <why>. Undo: <calls>."), and `system.md` says how to go on. Each rule it states for these flows is also enforced by the code ([architecture.md](architecture.md)).
+What the agent reads after a block, after the owner answers a question about one (or a `needs_you` question), and when the result check flags a change is no prompt file: the code writes what happened, as facts ("Blocked: <call> was not allowed. <reason>", "The owner answered: <their words>. Nothing has run yet …", "The result check flags: <change>, because <why>. Undo: <calls>."), and `system.md` says how to go on. Each rule it states for these flows is also enforced by the code ([architecture.md](architecture.md)).
 
 ## Module settings
 
@@ -734,12 +735,12 @@ Every limit, period and size of a built-in module, `system` included, is in its 
 
 | Module | File in the repository | Keys | Groups |
 |---|---|---|---|
-| `issues` | `etc/issues/config.yaml` | 12 | `stored` (what one issue keeps), `list` (`issues.list`), `chat` (`/issues`), `complaint` (a result the owner disliked, or `/issue`) |
-| `jobs` | `etc/jobs/config.yaml` | 13 | `every`, `idle_least`, `check` (a watch's check: output, errors, broken retry), `running_for`, `overview`, `runs` (`jobs.runs`: window, default, most), `notify` (whether a job's report, and the digest, buzz: `job_report` `true`, `false` or `when_relevant`; `digest`) |
-| `library` | `etc/library/config.yaml` | 11 | `documents` (size, sections, headings, how long a removed one is kept), `search`, `outline`, `names_listed` |
-| `memory` | `etc/memory/config.yaml` | 41 | `shown` (what every task sees), `owner` ("The owner"), `search` (and recall), `tools`, `topics`, `keep`, `organise` (and the tidy), `overview` (`/memory`) |
-| `reminders` | `etc/reminders/config.yaml` | 8 | `say` (how often, again after, late after), `ahead` (days shown), `morning_hour`, `text_chars`, `later` (the snooze reply) |
-| `system` | `etc/system/config.yaml` | 5 | `window`, `default`, `most`, `goal_chars`, `outcome_chars` |
+| `issues` | `etc/issues/config.yaml` | 8 | `stored` (what one issue keeps), `complaint` (a result the owner disliked, or `/issue`) |
+| `jobs` | `etc/jobs/config.yaml` | 6 | `every`, `idle_least`, `check` (a watch's check: broken retry), `running_for`, `notify` (whether a job's report, and the digest, buzz: `job_report` `true`, `false` or `when_relevant`; `digest`) |
+| `library` | `etc/library/config.yaml` | 2 | `documents` (how long a removed one is kept), `search` (how a heading weighs) |
+| `memory` | `etc/memory/config.yaml` | 22 | `shown` (what every task sees), `owner` ("The owner", and the log of the owner's messages kept), `search` (how matches rank), `tools`, `topics`, `keep`, `organise` (and the tidy), `overview` (`/memory`) |
+| `reminders` | `etc/reminders/config.yaml` | 7 | `say` (how often, again after, late after), `ahead` (the days every task is told about), `morning_hour`, `text_chars`, `later` (the snooze reply) |
+| `system` | `etc/system/config.yaml` | 0 | none: the file stays, as every module's does |
 
 What stays in the code is part of a format, not a limit: the shape of a name (a job's 61 characters, a topic's file name), a heading's length as a memory topic is read, how an issue is fingerprinted, file permissions, buffer sizes.
 
@@ -749,19 +750,11 @@ The kernel's own limits that are not in `config.yaml` are in its settings file, 
 
 | Key | Default | What it bounds | Used in |
 |---|---|---|---|
-| `guard.recent_calls` | 5 | the task's earlier allowed calls to the same ability the classifier sees, for a call that carries a secret | `internal/guard/guard.go` |
-| `guard.recent_call_bytes` | 500 | bytes of each earlier call's arguments the classifier sees, those and the task's blocked calls; at most 2000, what the audit log keeps | the same |
-| `guard.question_bytes` | 300000 | the question, as JSON, the classifier reads whole; a call over it is not allowed unread, the owner is not asked, and the agent is told to make it smaller | `internal/guard/classifier.go` |
-| `tools.list_items` | 50 | items kept of a JSON list in a tool result | `internal/contract/trim.go` (every tool result) |
-| `tools.images` | 4 | images kept from one tool result | the same |
-| `tools.read_lines` | 400 | lines `files` `read` returns when the call names no `limit` | `internal/loop/handlers.go` |
-| `tools.read_kb` | 256 | KiB of text one `files` `read` returns at most; a longer read is cut, and the task told to read fewer lines | the same |
-| `tools.list_entries` | 200 | entries `files` `list` shows of a folder | the same |
 | `tasks.cut_offs` | 3 | answers in a row that may reach the model's output limit before the task, or a worker, gives up | `internal/loop/run.go`, `worker.go` |
-| `tasks.result_calls` | 500 | a task's calls, newest first, read for the account under its result and for the result check | `internal/loop/account.go` |
-| `tasks.result_check_chars` | 6000 | characters of the result the result check reads, and a third of that of the request | `internal/assist/result.go` |
-| `tasks.compaction_memory_chars` | 24000 | characters of a long task's turns handed to the modules before a compaction (memory files facts from them); past it the oldest turns are left out | `internal/loop/run.go` |
+| `tasks.short_steps` | 2 | steps a task may take and still be summed up in its chat from its own request and answer, without asking the model | `internal/loop/finish.go` |
 | `tasks.work_folder_days` | 14 | days a task's work folder in a box is kept after nothing in it changed | `internal/abilities/sessions.go` |
+| `chats.compact_above_chars` | 2400 | characters above which a chat's summary is rewritten more compactly when Claw is idle | `internal/loop/maintain.go` |
+| `catalog.description_chars` | 300 | characters of each description a box's catalog and the list of skills show: a skill's, an ability's, a tool's and each of its arguments', a resource's; a longer one is cut at a word | `internal/abilities/catalog.go` |
 
 ## Fixed limits
 
@@ -771,16 +764,16 @@ Values in the code, not in `config.yaml`, the kernel's settings or a module's se
 
 | Limit | Value | Applies to | Set in |
 |---|---|---|---|
-| Tool result | 16000 characters (not bytes: the same for any script); past it the first ~6000 are shown, cut at a line where one is near, and the whole saved to `/home/claw/.claw/tasks/<id>/results/result-*.txt` | every tool result | `internal/contract/trim.go` |
-| Images in a result | longest side downscaled to 1024 px; pictures over 50 megapixels not decoded; how many are kept is `tools.images` ([Kernel settings](#kernel-settings)) | every tool result | the same |
-| `files` read | images up to 20 MB; lines, size and listing entries are `tools.*` ([Kernel settings](#kernel-settings)) | `files` | `internal/loop/handlers.go` |
-| `system.task` read | 400 lines by default | `system` | `internal/base/system/task.go` |
-| Answer length | 16000 tokens, thinking included; how many cut-off answers in a row a task survives is `tasks.cut_offs` ([Kernel settings](#kernel-settings)) | every main-model request | `internal/provider/anthropic.go` |
+| Tool result | Whole, never cut for its kind: no list, line, entry or image count. The one guard is the input guard, `limits.input_tokens` in `config.yaml` (tokens estimated as `provider.EstimateTokens` counts them: four bytes a token, and a fixed share per block): a result larger than it, or than what is left of the context of the role's models (`models`: context less output), is saved whole to `/home/claw/.claw/tasks/<id>/results/result-*.txt`, and the model gets as much of the beginning as fits, with a note naming the file, the two together within the guard; the same result gives the same file; an image that does not fit is left out, and the model told so. A block's message is the kernel's, about the agent's own call: only the room bounds it | every tool result in a task | `internal/loop/run.go` (`fit`), `internal/contract/trim.go` (`Spill`) |
+| Images in a result | longest side downscaled to 1024 px; pictures over 50 megapixels not decoded | every tool result | the same |
+| `files` read | images up to 20 MB; text whole, stopped at the input guard | `files` | `internal/loop/handlers.go` |
+| `system.task` read | every line from `offset` unless the call names `limit` | `system` | `internal/base/system/task.go` |
+| Answer length | All the model can write, thinking included: its `output` under `models` in `config.yaml`, up to the output guard, `limits.output_tokens` (32000); how many cut-off answers in a row a task survives is `tasks.cut_offs` ([Kernel settings](#kernel-settings)) | every model request | `internal/provider/roles.go` |
 | Request deadline | 15 minutes | every model request | `internal/provider/anthropic.go` |
-| Turns handed to a compaction | 1500 characters per part; the whole is `tasks.compaction_memory_chars` ([Kernel settings](#kernel-settings)) | summarising a long task | `internal/loop/run.go` |
-| Message pass | 2000 tokens per turn | `quick.md` | `internal/assist/assist.go` |
-| `cli` usage text | 1500 characters, 15 s to answer | `cli` tools | `internal/abilities/sessions.go` |
-| Skill description | 1024 characters | the list of skills and a box's catalog | `internal/abilities/skills.go` |
+| Turns handed to a compaction | every part whole; memory reads the newest parts that fit the input guard, each whole | summarising a long task | `internal/loop/run.go` |
+| `cli` usage text | whole, 15 s to answer | `cli` tools | `internal/abilities/sessions.go` |
+| Description in a catalog | `catalog.description_chars` of the kernel's settings (300), cut at a word and ended in `…`: a skill's, an ability's, a tool's and each of its arguments', a resource's; the whole stays in the index, and a call to a tool's wrong name shows the whole of the one meant | the list of skills and a box's catalog | `internal/abilities/catalog.go` |
+| Status line | the task's request whole, its first line; shortened only to fit one message of the channel (its own limit, 4096 on Telegram) | a task's status in chat | `internal/chat/status.go` |
 
 ### Time
 
@@ -804,11 +797,12 @@ Values in the code, not in `config.yaml`, the kernel's settings or a module's se
 
 | Limit | Value | Set in |
 |---|---|---|
-| Recipe failure output | last 2000 characters | `internal/abilities/build.go` |
-| A task's name for the owner | the first 100 characters of the first line of, in order: the owner's own words it started with (never the context lines of the replies they answered), its label (what a module's task is a run of, such as a job's name), the first of the owner's words it is judged against, its goal; quoted, with its number; `/status` shows the same | `internal/loop/names.go` |
+| Recipe failure output | whole | `internal/abilities/build.go` |
+| A task's name for the owner | the whole first line of, in order: the owner's own words it started with (never the context lines of the replies they answered), its label (what a module's task is a run of, such as a job's name), the first of the owner's words it is judged against, its goal; quoted, with its number; `/status` shows the same | `internal/loop/names.go` |
 | A blocked action, quoted to the owner | its whole arguments, redacted; a question over one message of the channel goes along as a file | `internal/guard/guard.go` |
-| Arguments the classifier sees | whole, as text; a question over `guard.question_bytes` as JSON is not put to the model: the action is blocked, not asked about, and the agent told to make it smaller ([Kernel settings](#kernel-settings)) | `internal/guard/classifier.go` |
-| What the classifier sees of the task | every tool used, with counts; every blocked call; for a call that carries secrets, the last `guard.recent_calls` allowed calls to the same ability; each earlier call's arguments cut to `guard.recent_call_bytes`; the agent's words of the turn, whole | `internal/guard/guard.go`, `internal/guard/classifier.go` |
+| Arguments the classifier sees | whole, as text; a question larger than the input guard (`limits.input_tokens`, in bytes as the token estimate counts them (`provider.TextBytes`: four bytes a token, less a block's fixed share)) or the room of the classifier's models is not put to the model: the action is blocked, not asked about, and the agent told to make it smaller | `internal/guard/classifier.go` |
+| What the classifier sees of the task | every tool used, with counts; every blocked call; for a call that carries secrets, every allowed call of the task to the same ability; each earlier call's arguments as the audit log keeps them (2000 bytes); the agent's words of the turn, whole | `internal/guard/guard.go`, `internal/guard/classifier.go` |
+| What the result check reads | the result and the owner's request whole, and each call that ran with its arguments as the audit log keeps them | `internal/assist/result.go`, `internal/loop/account.go` |
 | Names | ability, box, skill 41 characters; job 61; secret 63 | `internal/abilities/manifest.go`, `internal/base/jobs/job.go`, `internal/secrets/secrets.go` |
 
 ### Telegram

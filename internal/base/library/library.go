@@ -279,7 +279,7 @@ func (l *Library) sync() error {
 		if exists {
 			entry = known
 		}
-		if err := l.indexDocument(name, current, readMarkdown(root, current, l.limits().mostBytes()), entry); err != nil {
+		if err := l.indexDocument(name, current, readMarkdown(root, current), entry); err != nil {
 			return err
 		}
 	}
@@ -318,15 +318,15 @@ func (l *Library) put(root *os.Root, name string, entry record) error {
 		return err
 	}
 	current := onDisk[name]
-	return l.indexDocument(name, current, readMarkdown(root, current, l.limits().mostBytes()), entry)
+	return l.indexDocument(name, current, readMarkdown(root, current), entry)
 }
 
 // readMarkdown returns the text to index for a document, or "" when it has
-// none that can be indexed: no markdown yet, an unreadable or oversized
+// none that can be indexed: no markdown yet, an unreadable
 // file, or a binary one. Such a document is still listed, with no sections;
 // one bad file must not stop the rest of the library from working.
-func readMarkdown(root *os.Root, from rendering, most int64) string {
-	if from.file == "" || from.size > most {
+func readMarkdown(root *os.Root, from rendering) string {
+	if from.file == "" {
 		return ""
 	}
 	data, err := root.ReadFile(from.file)
@@ -367,8 +367,7 @@ func deleteDocument(tx *sql.Tx, name string) error {
 // the sections of its markdown and when it was added. With no
 // markdown the document is recorded without sections.
 func (l *Library) indexDocument(name string, from rendering, markdown string, entry record) error {
-	limits := l.limits().Documents
-	sections := split(name, markdown, limits.SectionChars, limits.HeadingChars)
+	sections := split(name, markdown)
 
 	tx, err := l.db.Begin()
 	if err != nil {

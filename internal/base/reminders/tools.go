@@ -41,7 +41,7 @@ func (r *Reminders) Tools() []contract.Tool {
 				`"chat":{"type":"string","description":"The name of the chat to say it in; it is opened the first time. Defaults to Reminders"}`, "text", "why", "at")},
 		{Name: "list", Effect: guard.Read,
 			Description: "List the reminders due in the coming days, and those already said but not marked done.",
-			Schema:      toolcall.Object(`"days":{"type":"integer","minimum":1,"maximum":366,"description":"How many days ahead to look; defaults to the days every task is shown"}`)},
+			Schema:      toolcall.Object(`"days":{"type":"integer","minimum":1,"description":"How many days ahead to look; without it, every reminder still to come"}`)},
 		{Name: "done", Effect: guard.Local, Description: "Mark a reminder done.", Schema: toolcall.Object(idProperty)},
 		{Name: "snooze", Effect: guard.Local,
 			Description: "Move a reminder to later: by a number of minutes, or to a given time.",
@@ -158,16 +158,20 @@ func (r *Reminders) list(raw json.RawMessage) (string, error) {
 	if err := toolcall.Decode(raw, &args); err != nil {
 		return "", err
 	}
-	days := args.Days
-	if days <= 0 {
-		days = r.limits().Ahead.Tasks
+	// Every reminder still to come, unless the call names a number of days.
+	until := time.Unix(1<<62, 0)
+	if args.Days > 0 {
+		until = r.now().AddDate(0, 0, args.Days)
 	}
-	items, err := r.open(r.now().AddDate(0, 0, days))
+	items, err := r.open(until)
 	if err != nil {
 		return "", err
 	}
 	if len(items) == 0 {
-		return fmt.Sprintf("No reminders in the next %d days.", days), nil
+		if args.Days > 0 {
+			return fmt.Sprintf("No reminders in the next %d days.", args.Days), nil
+		}
+		return "No reminders are set.", nil
 	}
 	lines := make([]string, len(items))
 	for i, item := range items {
@@ -458,23 +462,18 @@ func (r *Reminders) Context(_ context.Context, now time.Time, _ string) string {
 func (r *Reminders) overview(now time.Time) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	days := r.limits().Ahead.Overview
-	items, err := r.open(now.AddDate(0, 0, days))
+	items, err := r.open(time.Unix(1<<62, 0))
 	if err != nil {
 		return "The reminders could not be read: " + err.Error()
 	}
-	later, _ := r.query("state = ? AND at > ?", statePending, now.AddDate(0, 0, days).Unix())
-	if len(items) == 0 && len(later) == 0 {
+	if len(items) == 0 {
 		return "No reminders are set."
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].At.Before(items[j].At) })
 	var text strings.Builder
-	fmt.Fprintf(&text, "**Reminders**, the next %d days:\n", days)
+	text.WriteString("**Reminders**\n")
 	for _, item := range items {
 		text.WriteString("- " + r.describe(item) + "\n")
-	}
-	if len(later) > 0 {
-		fmt.Fprintf(&text, "and %d later.\n", len(later))
 	}
 	return strings.TrimSpace(text.String())
 }

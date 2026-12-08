@@ -16,9 +16,6 @@ import (
 	"blockclaw/internal/textutil"
 )
 
-// workerShare is the part of a task's token limit one worker may use.
-const workerShare = 4
-
 // spawn runs a worker on a brief and returns its finding.
 //
 // A worker is owned by its task: it runs inside the task's context, so
@@ -136,7 +133,7 @@ func (s *taskState) showWorker(brief, state string) int {
 	e := s.engine
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	s.active.view.Workers = append(s.active.view.Workers, WorkerView{Brief: textutil.FirstLine(brief, 80), State: state})
+	s.active.view.Workers = append(s.active.view.Workers, WorkerView{Brief: textutil.FirstLine(brief, 0), State: state})
 	return len(s.active.view.Workers) - 1
 }
 
@@ -165,7 +162,6 @@ func (s *taskState) runWorker(ctx context.Context, lead *agent, record *store.Wo
 			Intent: lead.origin.Intent, Answers: lead.origin.Answers, Approvals: lead.origin.Approvals,
 			ReadOnly: lead.origin.ReadOnly,
 		},
-		limit: max(int64(limits.TaskTokens)/workerShare, 1),
 	}
 	// A worker starts with the tools as they are now, a box created
 	// since its task began included, and without the modules' skills: the
@@ -197,8 +193,6 @@ func (s *taskState) runWorker(ctx context.Context, lead *agent, record *store.Wo
 			return "", worker.tokens, timeUp
 		case step > limits.TaskSteps:
 			return "", worker.tokens, fmt.Errorf("the worker reached the step limit of %d", limits.TaskSteps)
-		case worker.tokens >= worker.limit:
-			return "", worker.tokens, fmt.Errorf("the worker used its share of the task's tokens (%d)", worker.limit)
 		case s.spent.Load() >= int64(limits.TaskTokens):
 			return "", worker.tokens, fmt.Errorf("the task's token limit of %d was reached", limits.TaskTokens)
 		}

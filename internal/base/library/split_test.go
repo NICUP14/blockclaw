@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"unicode/utf8"
 )
 
 // brief renders sections as "level|path|part/parts|first line of the body",
@@ -95,10 +94,10 @@ func TestSplitRecognisesOnlyRealHeadings(t *testing.T) {
 		{"Setext is not ATX", 0, ""},
 		{"=====", 0, ""},
 		{"text # not a heading", 0, ""},
-		{"# " + strings.Repeat("long ", 100), 1, strings.Repeat("long ", 23) + "long…"},
+		{"# " + strings.Repeat("long ", 100), 1, strings.TrimSpace(strings.Repeat("long ", 100))},
 	}
 	for _, c := range cases {
-		level, heading, ok := parseHeading(c.line, Defaults().Documents.HeadingChars)
+		level, heading, ok := parseHeading(c.line)
 		if ok != (c.level > 0) || (ok && (level != c.level || heading != c.heading)) {
 			t.Errorf("parseHeading(%q) = %d, %q, %v; want %d, %q", c.line, level, heading, ok, c.level, c.heading)
 		}
@@ -168,46 +167,36 @@ func TestSplitOfDocumentsWithoutContent(t *testing.T) {
 	assertSections(t, splitDoc("x.md", "\n\n# Only\ntext"), "1|Only|1/1|# Only")
 }
 
-func TestLongSectionsAreCutIntoParts(t *testing.T) {
+// A section is everything under its heading, however long: nothing cuts
+// it into parts, and a document without headings is one section.
+func TestASectionIsWholeHoweverLong(t *testing.T) {
 	paragraph := strings.Repeat("Lorem ipsum dolor sit amet. ", 50) // 1400 characters
 	var body strings.Builder
 	body.WriteString("## 3.2 Cimentación\n\n")
 	for i := range 10 {
 		fmt.Fprintf(&body, "P%d %s\n\n", i, paragraph)
 	}
-	markdown := "# Cap. 3\nintro\n" + body.String() + "## 3.3 Next\nshort"
-
-	got := splitDoc("deviz.md", markdown)
+	got := splitDoc("deviz.md", "# Cap. 3\nintro\n"+body.String()+"## 3.3 Next\nshort")
 	assertSections(t, got,
 		"1|Cap. 3|1/1|# Cap. 3",
-		"2|Cap. 3 > 3.2 Cimentación|1/3|## 3.2 Cimentación",
-		"2|Cap. 3 > 3.2 Cimentación|2/3|P4 "+strings.TrimSpace(paragraph),
-		"2|Cap. 3 > 3.2 Cimentación|3/3|P8 "+strings.TrimSpace(paragraph),
+		"2|Cap. 3 > 3.2 Cimentación|1/1|## 3.2 Cimentación",
 		"2|Cap. 3 > 3.3 Next|1/1|## 3.3 Next",
 	)
-	if title := got[2].Title(); title != "3.2 Cimentación (part 2 of 3)" {
-		t.Errorf("Title() of a part = %q", title)
+	if !strings.Contains(got[1].Body, "P9 ") || got[1].Label() != "Cap. 3 > 3.2 Cimentación" {
+		t.Errorf("the long section is not whole: %q", got[1].Label())
 	}
-	if label := got[3].Label(); label != "Cap. 3 > 3.2 Cimentación (part 3 of 3)" {
-		t.Errorf("Label() of a part = %q", label)
-	}
-	if got[0].Title() != "Cap. 3" || got[0].Label() != "Cap. 3" {
-		t.Errorf("an uncut section is titled %q / %q, want no part suffix", got[0].Title(), got[0].Label())
-	}
-	assertWithinLimit(t, got)
-}
 
-func assertWithinLimit(t *testing.T, sections []section) {
-	t.Helper()
-	for i, s := range sections {
-		if n := utf8.RuneCountInString(s.Body); n > Defaults().Documents.SectionChars || n == 0 {
-			t.Errorf("section %d (%s) has %d characters, want 1 to %d", i+1, s.Label(), n, Defaults().Documents.SectionChars)
-		}
+	var table strings.Builder
+	for i := range 400 {
+		fmt.Fprintf(&table, "| %d | Tubo de acero galvanizado, unión roscada en obra | m | %d,50 |\n", i, i*3)
+	}
+	if flat := splitDoc("lista.txt", table.String()); len(flat) != 1 || flat[0].Title() != "lista.txt" {
+		t.Errorf("a document without headings gave %d sections", len(flat))
 	}
 }
 
-// withoutSpace removes all whitespace, to compare what parts hold with the
-// text they were cut from regardless of where the cuts fell.
+// withoutSpace removes all whitespace, to compare what sections hold with
+// the text they were cut from.
 func withoutSpace(text string) string {
 	return strings.Join(strings.Fields(text), "")
 }
@@ -220,107 +209,16 @@ func bodies(sections []section) string {
 	return all.String()
 }
 
-func TestSplitLongChoosesTheGentlestCut(t *testing.T) {
-	const limit = 100
-	line := func(tag string, length int) string { return tag + strings.Repeat("x", length-len(tag)) }
-
-	cases := []struct {
-		name string
-		text string
-		want []string
-	}{
-		{
-			"short text is one part",
-			"one\n\ntwo",
-			[]string{"one\n\ntwo"},
-		},
-		{
-			"paragraphs are kept whole and packed together",
-			line("A", 40) + "\n\n" + line("B", 40) + "\n\n" + line("C", 40) + "\n \t\n\n" + line("D", 40),
-			[]string{line("A", 40) + "\n\n" + line("B", 40), line("C", 40) + "\n\n" + line("D", 40)},
-		},
-		{
-			"a long paragraph is cut between lines",
-			line("A", 60) + "\n" + line("B", 60) + "\n" + line("C", 30),
-			[]string{line("A", 60), line("B", 60) + "\n" + line("C", 30)},
-		},
-		{
-			"the tail of a cut paragraph is joined by what follows",
-			line("A", 60) + "\n" + line("B", 60) + "\n\n" + line("C", 30),
-			[]string{line("A", 60), line("B", 60) + "\n\n" + line("C", 30)},
-		},
-		{
-			"a line longer than the limit is cut hard",
-			line("A", 250),
-			[]string{line("A", 100), strings.Repeat("x", 100), strings.Repeat("x", 50)},
-		},
-		{
-			"a hard cut never lands inside a character",
-			strings.Repeat("ñ", 150),
-			[]string{strings.Repeat("ñ", 100), strings.Repeat("ñ", 50)},
-		},
-		{
-			"exactly the limit is not cut",
-			line("A", 100),
-			[]string{line("A", 100)},
-		},
-	}
-	for _, c := range cases {
-		got := splitLong(c.text, limit)
-		if strings.Join(got, "\x00") != strings.Join(c.want, "\x00") {
-			t.Errorf("%s:\n got  %q\n want %q", c.name, got, c.want)
-		}
-		for _, part := range got {
-			if n := utf8.RuneCountInString(part); n > limit {
-				t.Errorf("%s: a part has %d characters, over the limit of %d", c.name, n, limit)
-			}
-		}
-		if withoutSpace(strings.Join(got, "\n")) != withoutSpace(c.text) {
-			t.Errorf("%s: the parts do not add up to the text", c.name)
-		}
-	}
-}
-
-func TestDocumentWithoutHeadingsIsCutIntoParts(t *testing.T) {
-	var text strings.Builder
-	for i := range 400 {
-		fmt.Fprintf(&text, "| %d | Tubo de acero galvanizado, unión roscada en obra | m | %d,50 |\n", i, i*3)
-	}
-
-	got := splitDoc("lista.txt", text.String())
-	if len(got) < 4 {
-		t.Fatalf("a %d-character document without headings gave %d sections", utf8.RuneCountInString(text.String()), len(got))
-	}
-	for i, s := range got {
-		if s.Level != 0 || s.Path != "lista.txt" || s.Part != i+1 || s.Parts != len(got) {
-			t.Errorf("part %d = level %d, path %q, part %d of %d", i+1, s.Level, s.Path, s.Part, s.Parts)
-		}
-		// A table has no blank lines; it must still be cut between rows.
-		if !strings.HasPrefix(s.Body, "| ") || !strings.HasSuffix(s.Body, " |") {
-			t.Errorf("part %d was cut inside a table row: %q … %q", i+1, s.Body[:20], s.Body[len(s.Body)-20:])
-		}
-	}
-	if got[1].Title() != fmt.Sprintf("lista.txt (part 2 of %d)", len(got)) {
-		t.Errorf("part title = %q", got[1].Title())
-	}
-	assertWithinLimit(t, got)
-	if withoutSpace(bodies(got)) != withoutSpace(text.String()) {
-		t.Error("the parts do not add up to the document: text was lost or changed")
-	}
-}
-
 func TestSplitLosesNoText(t *testing.T) {
 	markdown := "intro áéíóúñ\n\n# One\n\n" + strings.Repeat("word ", 3000) + "\n\n## Two\n```\n# code\n```\n" +
 		strings.Repeat("y", 15000) + "\n# Three\r\nend"
 	got := splitDoc("doc.md", markdown)
-	assertWithinLimit(t, got)
 	if withoutSpace(bodies(got)) != withoutSpace(markdown) {
 		t.Error("splitting lost or changed text")
 	}
 }
 
-// splitDoc splits with the default settings.
+// splitDoc splits a document at its headings.
 func splitDoc(document, markdown string) []section {
-	limits := Defaults().Documents
-	return split(document, markdown, limits.SectionChars, limits.HeadingChars)
+	return split(document, markdown)
 }

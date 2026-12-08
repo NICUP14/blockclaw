@@ -16,6 +16,7 @@ its start, is restarted by a path unit when the file changes (recipe.sh).
     python -m aggregator.config miniflux    starts Miniflux with its settings
 """
 
+import math
 import os
 import sys
 import threading
@@ -92,6 +93,7 @@ SECTIONS: dict[str, dict[str, Setting]] = {
         "own_topic_bonus": Setting(0.05, 0, 1, "an item from a feed filed under the topic"),
         "sources_bonus": Setting(0.03, 0, 0.2, "a story, per log of its sources"),
         "retention_days": Setting(90, 7, 3650, "items kept; starred ones always"),
+        "topic_examples": Setting(200, 1, math.inf, "a topic learns from its newest verdicts"),
     },
     "Work per scorer run": {
         "entries_per_run": Setting(3000, 100, 100000, "new entries scored"),
@@ -136,7 +138,8 @@ def _check(key: str, value: object) -> tuple[object, str | None]:
     """The value to use for key, and what was wrong with the file's, if
     anything."""
     setting = SETTINGS[key]
-    span = f"from {_number(setting.low)} to {_number(setting.high)}"
+    span = (f"of at least {_number(setting.low)}" if setting.high == math.inf
+            else f"from {_number(setting.low)} to {_number(setting.high)}")
 
     def number(found: object, integer: bool) -> object | None:
         if isinstance(found, bool) or not isinstance(found, (int, float)) or (integer and not isinstance(found, int)):

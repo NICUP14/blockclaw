@@ -5,52 +5,27 @@
 # used: the last good settings stay, and claw doctor says what is wrong.
 # Numbers must be above zero.
 
-# What the safety check (the classifier) is shown when it judges a call.
-guard:
-  # For a call that carries a secret: how many of the task's earlier
-  # allowed calls to the same ability it sees, so it can tell where the
-  # secret would go.
-  recent_calls: 5
-  # Bytes of the arguments of each earlier call it sees, those and the
-  # calls blocked in the task (at most 2000, what the audit log keeps).
-  recent_call_bytes: 500
-  # The largest question, in bytes as JSON, it is given to read whole: the
-  # call with what it is judged against. A call over it is not allowed
-  # unread, you are not asked, and Claw is told to make it smaller. Keep
-  # it well inside the context of the fast model the check runs on.
-  question_bytes: 300000
-
-# What one tool result may hold, so no result floods a task's context.
-tools:
-  # Items kept of a list a tool returns; the rest are left out, and the
-  # task is told to narrow its request.
-  list_items: 50
-  # Images kept from one result.
-  images: 4
-  # Lines files.read returns when the call names no number.
-  read_lines: 400
-  # The most text, in KiB, files.read returns at once; a longer read is
-  # cut, and the task told to read fewer lines.
-  read_kb: 256
-  # Entries files.list shows of one folder.
-  list_entries: 200
-
 # How a task runs and ends.
 tasks:
   # Answers in a row that may reach the model's output limit before the
   # task, or a worker, gives up.
   cut_offs: 3
-  # A task's calls, newest first, read for the account under its result
-  # and for the result check; older ones are left out of both.
-  result_calls: 500
-  # Characters of a result the result check reads (and a third of that
-  # of the request).
-  result_check_chars: 6000
-  # Characters of a long task's turns handed to the modules before they
-  # are summarised away, for memory to keep the facts in them: enough for
-  # a long stretch of work, small enough for one question to the fast
-  # model. Past it the oldest turns are left out.
-  compaction_memory_chars: 24000
+  # Steps a task may take and still be summed up in its chat from its own
+  # request and answer, without asking the model.
+  short_steps: 2
   # Days a task's work folder in a box is kept after nothing in it
   # changed.
   work_folder_days: 14
+
+# A chat's rolling summary.
+chats:
+  # Characters above which a chat's summary is rewritten more compactly
+  # when Claw is idle.
+  compact_above_chars: 2400
+
+# What a box's catalog and the list of skills show.
+catalog:
+  # Characters of each description shown: a skill's, an ability's, a
+  # tool's and each of its arguments', a resource's. A longer one is cut
+  # at a word and ends in "…".
+  description_chars: 300

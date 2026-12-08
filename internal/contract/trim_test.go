@@ -55,80 +55,64 @@ func TestSmallResultsPassUntouched(t *testing.T) {
 	}
 }
 
-func TestOversizedTextIsSavedToAFile(t *testing.T) {
+func TestTextIsNeverCutForItsLength(t *testing.T) {
+	long := strings.Repeat("line of output with ünïcödé\n", 20000) // ~580 kB
+	if text := (Trimmer{}).Trim(TextResult(long)).Text(); text != strings.TrimSpace(long) {
+		t.Errorf("a long result came back %d characters, want all %d", utf8.RuneCountInString(text), utf8.RuneCountInString(strings.TrimSpace(long)))
+	}
+}
+
+// Spill saves the whole text and hands over its beginning with a note
+// naming the file, the two together within the limit.
+func TestSpillSavesTheWholeTextAndShowsItsBeginningWithinTheLimit(t *testing.T) {
 	dir := t.TempDir()
-	trimmer := Trimmer{SpillDir: func() string { return dir }}
-	long := strings.Repeat("line of output with ünïcödé\n", 2000) // ~58 kB
+	long := strings.Repeat("line of output with ünïcödé\n", 2000)
 
-	text := trimmer.Trim(TextResult(long)).Text()
-	if n := utf8.RuneCountInString(text); n > headChars+400 {
-		t.Errorf("the inline part is %d characters, want about %d", n, headChars)
+	text := Spill(dir, long, 6000)
+	if len(text) > 6000 || !strings.Contains(text, "too big to read at once") || !strings.Contains(text, dir) {
+		t.Fatalf("%d bytes handed over, want at most 6000 with a pointer to the file: …%s", len(text), text[max(0, len(text)-300):])
 	}
-	if !strings.Contains(text, "The result was cut") || !strings.Contains(text, dir) {
-		t.Fatalf("no pointer to the saved file: %s", text[len(text)-300:])
-	}
-
 	files, _ := os.ReadDir(dir)
 	if len(files) != 1 {
 		t.Fatalf("%d files saved, want 1", len(files))
 	}
-	saved, _ := os.ReadFile(dir + "/" + files[0].Name())
-	if string(saved) != strings.TrimSpace(long) {
-		t.Error("the saved file is not the full result")
+	if saved, _ := os.ReadFile(dir + "/" + files[0].Name()); string(saved) != long {
+		t.Error("the saved file is not the whole result")
 	}
-	// The cut must fall on a line break, never inside a character.
-	head := text[:strings.Index(text, "\n\n[The result was cut")]
-	if !strings.HasSuffix(head, "ünïcödé") {
-		t.Errorf("the head does not end on a whole line: %q", head[len(head)-40:])
+	head := text[:strings.Index(text, "\n\n[The result")]
+	if !strings.HasPrefix(long, head) {
+		t.Error("what is shown is not the result's beginning")
 	}
-}
-
-func TestOversizedTextWithoutATaskFolderIsJustCut(t *testing.T) {
-	text := (Trimmer{}).Trim(TextResult(strings.Repeat("x", MaxResultChars+1))).Text()
-	if len(text) > headChars+200 || !strings.Contains(text, "The result was cut") {
-		t.Errorf("result is %d characters: …%s", len(text), text[len(text)-120:])
+	if want := fmt.Sprintf("%d of %d bytes shown", len(head), len(long)); !strings.Contains(text, want) {
+		t.Errorf("the note does not say %q", want)
+	}
+	// The same text gives the same file and the same note.
+	if again := Spill(dir, long, 6000); again != text {
+		t.Error("spilling the same text again handed over something else")
 	}
 }
 
-func TestTheLimitCountsCharactersNotBytes(t *testing.T) {
-	// Two bytes a character: twice the limit in bytes, within it in characters.
-	fits := strings.Repeat("ă", MaxResultChars)
-	if text := (Trimmer{}).Trim(TextResult(fits)).Text(); text != fits {
-		t.Errorf("a result of %d characters was cut", MaxResultChars)
-	}
-
-	long := strings.Repeat("日本語", MaxResultChars) // no line breaks to cut at
-	text := (Trimmer{}).Trim(TextResult(long)).Text()
-	head := text[:strings.Index(text, "\n\n[The result was cut")]
-	if !utf8.ValidString(head) || utf8.RuneCountInString(head) != headChars {
-		t.Errorf("the head is %d characters (valid: %v), want %d", utf8.RuneCountInString(head), utf8.ValidString(head), headChars)
-	}
-	want := fmt.Sprintf("%d of %d characters shown", headChars, 3*MaxResultChars)
-	if !strings.Contains(text, want) {
-		t.Errorf("the note does not say %q: %s", want, text[len(head):])
+// Spill counts bytes, the measure tokens are estimated in, and never
+// splits a character.
+func TestSpillNeverSplitsACharacter(t *testing.T) {
+	long := strings.Repeat("日本語", 6000)
+	for limit := 5990; limit < 6000; limit++ {
+		text := Spill(t.TempDir(), long, limit)
+		head := text[:strings.Index(text, "\n\n[The result")]
+		if !utf8.ValidString(head) || len(text) > limit {
+			t.Errorf("limit %d: %d bytes handed over, the head valid: %v", limit, len(text), utf8.ValidString(head))
+		}
 	}
 }
 
-func TestLongJSONListsAreCapped(t *testing.T) {
+func TestALongJSONListIsHandedOverWhole(t *testing.T) {
 	var items []map[string]int
 	for i := 0; i < 180; i++ {
 		items = append(items, map[string]int{"id": i})
 	}
 	encoded, _ := json.Marshal(items)
-	text := (Trimmer{}).Trim(TextResult(string(encoded))).Text()
-
-	if !strings.Contains(text, "50 of 180 items shown") {
-		t.Fatalf("no cap notice: …%s", text[max(0, len(text)-120):])
-	}
-	list := text[:strings.Index(text, "\n[The list was capped")]
-	var kept []map[string]int
-	if err := json.Unmarshal([]byte(list), &kept); err != nil || len(kept) != defaultListItems || kept[49]["id"] != 49 {
-		t.Errorf("the capped list is not the first %d items: %v", defaultListItems, err)
-	}
-
-	short, _ := json.Marshal(items[:10])
-	if got := (Trimmer{}).Trim(TextResult(string(short))).Text(); got != string(short) {
-		t.Error("a short list was changed")
+	if got := (Trimmer{}).Trim(TextResult(string(encoded))).Text(); got != string(encoded) {
+		t.Errorf("a list of 180 items was changed: …%s", got[max(0, len(got)-120):])
 	}
 }
 
@@ -192,7 +176,7 @@ func TestLargeImagesAreDownscaled(t *testing.T) {
 	}
 }
 
-func TestBrokenAndExcessImagesAreReplacedByNotes(t *testing.T) {
+func TestBrokenImagesAreReplacedByNotes(t *testing.T) {
 	broken := provider.Block{Type: provider.BlockImage, MediaType: "image/png", Data: "!!not base64!!"}
 	unknown := provider.Block{Type: provider.BlockImage, MediaType: "image/x-thing", Data: base64.StdEncoding.EncodeToString([]byte("not an image"))}
 	for _, block := range []provider.Block{broken, unknown} {
@@ -202,31 +186,6 @@ func TestBrokenAndExcessImagesAreReplacedByNotes(t *testing.T) {
 		}
 	}
 
-	var many []provider.Block
-	for i := 0; i < defaultImages+3; i++ {
-		many = append(many, pngBlock(t, 10, 10))
-	}
-	out := (Trimmer{}).Trim(Result{Blocks: many})
-	if countImages(out.Blocks) != defaultImages {
-		t.Errorf("%d images kept, want %d", countImages(out.Blocks), defaultImages)
-	}
-	if last := out.Blocks[len(out.Blocks)-1]; last.Text != fmt.Sprintf("[%d more images were left out]", 3) {
-		t.Errorf("last block = %+v", last)
-	}
-}
-
-// A Trimmer given its own caps (the kernel's settings) keeps that many
-// list items and images.
-func TestATrimmerKeepsTheListItemsAndImagesItIsGiven(t *testing.T) {
-	trimmer := Trimmer{ListItems: 3, Images: 1}
-	text := trimmer.Trim(TextResult(`[1,2,3,4,5]`)).Text()
-	if !strings.HasPrefix(text, "[1,2,3]\n") || !strings.Contains(text, "3 of 5 items shown") {
-		t.Errorf("capped list = %q", text)
-	}
-	out := trimmer.Trim(Result{Blocks: []provider.Block{pngBlock(t, 10, 10), pngBlock(t, 10, 10)}})
-	if countImages(out.Blocks) != 1 {
-		t.Errorf("%d images kept, want 1", countImages(out.Blocks))
-	}
 }
 
 func TestASecretHiddenInAPagesEncodingIsRedactedOnceDecoded(t *testing.T) {

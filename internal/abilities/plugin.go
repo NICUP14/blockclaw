@@ -283,7 +283,7 @@ func pluginManifest(serverName string, server pluginServer, plugin *pluginFile, 
 		return value
 	}
 
-	description := textutil.OneLine(plugin.Description, 160)
+	description := textutil.Flatten(plugin.Description)
 	if description == "" {
 		description = "Tools of the " + plugin.Name + " plugin"
 	}

@@ -248,6 +248,35 @@ func TestAWatchTheOwnerAskedForRunsFromItsFirstCheckToItsEnd(t *testing.T) {
 	}
 }
 
+// A notebook's links are the job's arguments: what a run keeps there as
+// [last-check](…) is what the next check reads as "$last-check", a value
+// with spaces in <>, an argument the notebook does not hold is empty, and
+// a dollar amount is left as written.
+func TestACheckReadsItsArgumentsFromTheNotebooksLinks(t *testing.T) {
+	model := &fastModel{verdict: func(map[string]any) string { return verdictOf(false, false, false, false, "", "nothing new") }}
+	j, host, source := openWatching(t, model)
+	asked := guard.Origin{Chat: "Roads", Intent: []string{"every hour, tell me the new road project news"}}
+	if saved := use(t, j, asked, "save", `{"name":"road-news","schedule":"5 * * * *","chat":"Road news","mode":"read","role":"fast",
+		"prompt":"Report the new road stories that matter.",
+		"check":[{"tool":"aggregator.check","args":{"since":"$last-check","topic":"$topic","only":["$missing"],"price":"$5","limit":3}}]}`); saved.IsError {
+		t.Fatalf("save = %q", saved.Text())
+	}
+	run := guard.Origin{Module: Name, Label: "road-news"}
+	if kept := use(t, j, run, "notebook", `{"text":"Skip opinion pieces.\n\n[last-check](2026-12-01T07:05:12+02:00)\n[topic](<Road projects>)"}`); kept.IsError {
+		t.Fatalf("notebook = %q", kept.Text())
+	}
+
+	lookAt(t, j, host, "08:05", runsSay(t, j, "road-news", "not worth telling"))
+	calls, _ := source.called()
+	want := `{"limit":3,"only":[""],"price":"$5","since":"2026-12-01T07:05:12+02:00","topic":"Road projects"}`
+	if len(calls) != 1 || string(calls[0].Args) != want {
+		t.Fatalf("the check was called with %s, want %s", calls[0].Args, want)
+	}
+	if job, _ := j.files.Get("road-news"); !strings.Contains(string(job.Check[0].Args), `"$last-check"`) {
+		t.Errorf("the job's check lost its argument: %s", job.Check[0].Args)
+	}
+}
+
 // A run's notebook is what the next run starts with, and what the
 // judgement of the next check is shown: kept in the job's file for
 // Claw's own job, and with the job's state for the owner's, whose file

@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"blockclaw/internal/config"
 	"blockclaw/internal/store"
 )
 
@@ -45,9 +44,14 @@ type Action struct {
 	Quoted string
 	// Protected marks a write to a box's protected configuration. Only
 	// the kernel sets it, for the files tool: only the owner decides such
-	// a write (DeciderOwner), always asked, never the rules or the
-	// classifier.
+	// a write (DeciderOwner), always asked, never the rules.
 	Protected bool
+	// OwnersAnswer is set by the guard for a call that is the owner's
+	// alone to decide (a protected write, a call a rule leaves to them)
+	// once they answered a question about exactly it: the classifier
+	// reads that answer, and only an approval of exactly this call may
+	// back it, never another message or approval.
+	OwnersAnswer bool
 }
 
 // RecentCall is one earlier call of the task, as the audit log keeps it:
@@ -114,6 +118,9 @@ type Verdict struct {
 	Note string
 	// CostUSD is what the classifier's call cost, if it was asked.
 	CostUSD float64
+	// ownersAnswer sends a call that is the owner's alone to the
+	// classifier, to read their answer about it (Action.OwnersAnswer).
+	ownersAnswer bool
 }
 
 // Askable reports a block the owner's words can lift: the owner's own
@@ -171,7 +178,6 @@ type Guard struct {
 	audit     *store.Audit
 	redact    func(string) string
 	logger    *slog.Logger
-	settings  func() config.KernelSettings
 
 	mu       sync.Mutex
 	rules    *Rules
@@ -189,10 +195,6 @@ type Options struct {
 	// Redact scrubs secret values from what is written to the audit log.
 	Redact func(string) string
 	Logger *slog.Logger
-	// Settings returns the kernel's settings in force (guard: what the
-	// classifier is shown of a task's earlier calls); nil means the
-	// defaults.
-	Settings func() config.KernelSettings
 }
 
 // New loads the rules and returns a guard. Invalid rules are an error: the
@@ -204,7 +206,6 @@ func New(opts Options) (*Guard, error) {
 		audit:     opts.Audit,
 		redact:    opts.Redact,
 		logger:    opts.Logger,
-		settings:  opts.Settings,
 	}
 	if guard.redact == nil {
 		guard.redact = func(text string) string { return text }
@@ -271,6 +272,7 @@ func (g *Guard) Decide(ctx context.Context, action Action) Verdict {
 	origin := OriginFrom(ctx)
 	verdict := g.decider(origin, action)
 	if verdict.Decider == DeciderClassifier {
+		action.OwnersAnswer = verdict.ownersAnswer
 		return g.classify(ctx, origin, action)
 	}
 	return verdict
@@ -289,6 +291,8 @@ func (g *Guard) decider(origin Origin, action Action) Verdict {
 	switch {
 	case origin.ReadOnly && action.Effect != Read:
 		return Verdict{Decider: DeciderRefuse, By: store.DecidedByMode, Reason: "this task may only read: it is limited to read-class tools"}
+	case action.Protected && g.answeredAbout(origin, action):
+		return Verdict{Decider: DeciderClassifier, ownersAnswer: true}
 	case action.Protected:
 		return Verdict{Decider: DeciderOwner, By: store.DecidedByOwner,
 			Reason: "only you change a box's protected configuration: it tells its programs where to connect and log in"}
@@ -332,25 +336,33 @@ func ownerOrClassifier(origin Origin, action Action) Verdict {
 }
 
 // ownersCall decides a call a rule leaves to the owner (RuleAsk): it
-// passes only on their own decision, the Undo they sent or their yes to
-// exactly this call, and no classifier allows it. Without one it is a
-// block they are asked about at once. A secret it carries is still the
-// classifier's to judge.
+// passes on their own decision, the Undo they sent; once they answered a
+// question about exactly this call, the classifier reads that answer and
+// alone may let it through. Without either it is a block they are asked
+// about at once. A secret it carries is still the classifier's to judge.
 func (g *Guard) ownersCall(origin Origin, action Action, rule *Rule) Verdict {
-	approved := origin.OwnerDecided
+	switch {
+	case origin.OwnerDecided && len(action.Secrets) > 0:
+		return Verdict{Decider: DeciderClassifier}
+	case origin.OwnerDecided:
+		return Verdict{Allow: true, Decider: DeciderOwner, By: store.DecidedByOwner, Reason: "the owner approved this call"}
+	case g.answeredAbout(origin, action):
+		return Verdict{Decider: DeciderClassifier, ownersAnswer: true}
+	}
+	return Verdict{Decider: DeciderOwner, By: store.DecidedByRule, Reason: rule.describe()}
+}
+
+// answeredAbout reports whether the owner answered a question about
+// exactly this call: an approval that covers it alone. What their answer
+// says about it is the classifier's to read.
+func (g *Guard) answeredAbout(origin Origin, action Action) bool {
 	quoted := g.Quote(action)
 	for _, approval := range origin.Approvals {
 		if approval.Covers.Call != "" && approval.Covers.Call == quoted {
-			approved = true
+			return true
 		}
 	}
-	switch {
-	case !approved:
-		return Verdict{Decider: DeciderOwner, By: store.DecidedByRule, Reason: rule.describe()}
-	case len(action.Secrets) > 0:
-		return Verdict{Decider: DeciderClassifier}
-	}
-	return Verdict{Allow: true, Decider: DeciderOwner, By: store.DecidedByOwner, Reason: "the owner approved this call"}
+	return false
 }
 
 // PlainRead reports whether an action is one the guard does not check: a
@@ -401,10 +413,9 @@ func (g *Guard) classify(ctx context.Context, origin Origin, action Action) Verd
 // maxAuditArgs bounds the arguments kept per call in the audit log.
 const maxAuditArgs = 2000
 
-// recentCalls returns the task's last few allowed calls to the ability
-// of tool (guard.recent_calls of the kernel's settings, each one's
-// arguments cut to guard.recent_call_bytes), oldest first, from the audit log, whose arguments are already
-// redacted. Any ability's calls are read the same way: which of them
+// recentCalls returns every allowed call of the task to the ability of
+// tool, oldest first, from the audit log, whose arguments are already redacted and kept as
+// the log keeps them. Any ability's calls are read the same way: which of them
 // show where it acts is for the classifier to tell. Without them (no task,
 // no audit log, a read that failed) the classifier is shown none, and a
 // secret bound to a place is then refused.
@@ -413,21 +424,21 @@ func (g *Guard) recentCalls(origin Origin, tool string) []RecentCall {
 	if !ok || g.audit == nil || origin.TaskID == 0 {
 		return nil
 	}
-	limits := config.KernelSettingsOf(g.settings).Guard
 	calls, err := g.audit.Calls(store.CallFilter{TaskID: origin.TaskID, Verdict: store.VerdictAllow,
-		Tool: ability + ".*", Limit: limits.RecentCalls})
+		Tool: ability + ".*"})
 	if err != nil {
 		g.logger.Warn("could not read the task's recent calls for the classifier", "tool", tool, "error", err)
 		return nil
 	}
-	return oldestFirst(calls, limits.RecentCallBytes)
+	return oldestFirst(calls)
 }
 
 // taskSoFar returns what the task did before this call, from the audit
 // log: how many of its calls each tool was allowed, every tool, and the
-// calls blocked in it, oldest first, their arguments redacted and
-// shortened. A worker's and its lead's count alike. Without them (no task,
-// no audit log, a read that failed) the classifier is shown none.
+// calls blocked in it, oldest first, their arguments redacted and kept
+// as the audit log keeps them. A worker's and its lead's count alike.
+// Without them (no task, no audit log, a read that failed) the classifier
+// is shown none.
 func (g *Guard) taskSoFar(origin Origin) ([]ToolUse, []RecentCall) {
 	if g.audit == nil || origin.TaskID == 0 {
 		return nil, nil
@@ -447,19 +458,18 @@ func (g *Guard) taskSoFar(origin Origin) ([]ToolUse, []RecentCall) {
 	// A secret's refused use is recorded beside the call it was refused
 	// for; the call is what the classifier is shown.
 	blocked = slices.DeleteFunc(blocked, func(call store.Call) bool { return call.Effect == store.EffectSecret })
-	return used, oldestFirst(blocked, config.KernelSettingsOf(g.settings).Guard.RecentCallBytes)
+	return used, oldestFirst(blocked)
 }
 
 // oldestFirst turns the audit log's calls, newest first, into the
-// classifier's view of them, oldest first, each one's arguments cut to
-// argBytes.
-func oldestFirst(calls []store.Call, argBytes int) []RecentCall {
+// classifier's view of them, oldest first.
+func oldestFirst(calls []store.Call) []RecentCall {
 	if len(calls) == 0 {
 		return nil
 	}
 	recent := make([]RecentCall, len(calls))
 	for i, call := range calls {
-		recent[len(calls)-1-i] = RecentCall{Tool: call.Tool, Args: truncate(call.Args, argBytes), OK: call.OK}
+		recent[len(calls)-1-i] = RecentCall{Tool: call.Tool, Args: call.Args, OK: call.OK}
 	}
 	return recent
 }

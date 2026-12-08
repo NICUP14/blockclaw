@@ -155,33 +155,27 @@ func (a *agent) isWaiting(action string) bool {
 // it was given in: a call of the same step that was blocked is not asked
 // about again.
 type planAnswer struct {
-	approved bool
-	said     contract.Result
+	said contract.Result
 }
 
 // after is what the model is told of a call of the step that was blocked
 // while the owner was answering about the plan.
-func (p *planAnswer) after(block contract.Blocked) contract.Result {
-	if p.approved {
-		return contract.ErrorResult(fmt.Sprintf("Blocked: %s was made before the owner approved your plan in this step. It was not done.", block.Action))
-	}
+func (p *planAnswer) after(contract.Blocked) contract.Result {
 	return notAskedAgain(p.said)
 }
 
 // askPlan asks the owner about the agent's plan for the calls that were
 // blocked and wait for it: one question, the plan's first sentence and
-// the question first, the steps and the calls below. A yes approves the
-// plan: it joins the owner's approvals, covering the tools of the calls
-// blocked under it, so the classifier may allow the actions that carry it
-// out, item by item as listed, and each blocked call quoted joins them as
-// approved itself. An answer in words stops the plan, as for any
-// question about a block, and stays one of the owner's messages.
+// the question first, the steps and the calls below. The answer, whatever
+// it says, is recorded against the plan, covering the tools of the calls
+// blocked under it, and against each blocked call quoted, covering it
+// alone: the classifier reads how far it approves each, and may allow the
+// actions that carry out what it approves, item by item as listed.
 //
-// A plan of several separate requests lists them numbered, and the owner
-// picks: All approves the plan as a yes does; the requests picked by
-// number are approved alone, each an approval of its own that covers the
-// same tools, and the blocked calls are then judged against them like
-// any call.
+// A plan of several separate requests lists them numbered and suggests
+// All, a number for each and None: the answer is also recorded against
+// each request, which covers the same tools, and the blocked calls are
+// judged against them like any call.
 func (a *agent) askPlan(ctx context.Context, text string, requests []string) contract.Result {
 	e := a.state.engine
 	if len(a.waiting) == 0 {
@@ -222,49 +216,39 @@ func (a *agent) askPlan(ctx context.Context, text string, requests []string) con
 	if err != nil {
 		return contract.ErrorResult(err.Error())
 	}
-	switch {
-	case ans.verdict == answeredYes && ans.picked != nil:
-		summary, _, _ := strings.Cut(plan, "\n")
-		picked := make([]string, len(ans.picked))
-		for j, i := range ans.picked {
-			picked[j] = fmt.Sprintf("%d. %s", i+1, requests[i])
-		}
-		a.plan = summary + "\n" + strings.Join(picked, "\n")
-	case ans.verdict == answeredYes:
+	said := q.said(ans)
+	a.planAnswer = &planAnswer{said: said}
+	if ans.verdict == answered {
 		a.plan = plan
 	}
-	said := q.said(ans)
-	a.planAnswer = &planAnswer{approved: ans.verdict == answeredYes, said: said}
 	return said
 }
 
 // askAbout asks the owner whether one blocked action may happen; see
 // askAboutAll.
-func (a *agent) askAbout(ctx context.Context, block contract.Blocked) (allowed bool, said contract.Result) {
+func (a *agent) askAbout(ctx context.Context, block contract.Blocked) (replied bool, said contract.Result) {
 	if said, answered := a.answeredInStep(block); answered {
 		return false, said
 	}
-	allowed, results := a.askAboutAll(ctx, []contract.Blocked{block}, "")
-	return allowed, results[0]
+	replied, results := a.askAboutAll(ctx, []contract.Blocked{block}, "")
+	return replied, results[0]
 }
 
 // askAboutAll asks the owner, in Approvals, whether blocked
 // actions may happen, without a plan: one question for all of them, each
 // numbered, and waits as for any question. It serves what is asked about
 // on its own: a protected write, a message to the owner that carries a
-// secret, a call made again while it waited for the plan. allowed reports
-// that the owner allowed every one of them: a yes to a single action, or
-// All to several, which the owner picks one by one. Each approval joins
-// the owner's approvals, covering exactly the action quoted, so each
-// identical action may pass the classifier when the agent makes it
-// again, and any other is checked afresh. said holds what the model is
-// told, action by action.
+// secret, a call made again while it waited for the plan, a call a rule
+// leaves to the owner. replied reports that the owner answered. Their
+// reply is recorded against each action quoted (ownerAnswers), so each
+// identical action, made again, is judged by the classifier against what
+// the reply says about it, and any other is checked afresh. said holds
+// what the model is told, action by action.
 //
 // The same action is asked about once per run: blocked again, it is
-// refused at once. An answer other than yes stops the agent's plan, and
-// further blocks of the same tool in the same step get that answer
-// without asking again (answeredInStep).
-func (a *agent) askAboutAll(ctx context.Context, blocks []contract.Blocked, reason string) (allowed bool, said []contract.Result) {
+// refused at once. An answer stands for the rest of the step: further
+// blocks of the same tool get it without asking again (answeredInStep).
+func (a *agent) askAboutAll(ctx context.Context, blocks []contract.Blocked, reason string) (replied bool, said []contract.Result) {
 	e := a.state.engine
 	said = make([]contract.Result, len(blocks))
 	var asking []int
@@ -289,7 +273,12 @@ func (a *agent) askAboutAll(ctx context.Context, blocks []contract.Blocked, reas
 	var q question
 	for j, i := range asking {
 		asked[j] = blocks[i]
-		q.items = append(q.items, callItem(blocks[i]))
+		item := callItem(blocks[i])
+		if len(asking) > 1 {
+			// Numbered as the question lists it, so the reply can name it.
+			item.name = fmt.Sprintf("Request %d: %s", j+1, blocks[i].Action)
+		}
+		q.items = append(q.items, item)
 	}
 	text := e.question(asked, reason)
 	q.asked = firstLine(text)
@@ -299,33 +288,25 @@ func (a *agent) askAboutAll(ctx context.Context, blocks []contract.Blocked, reas
 	if err != nil {
 		told = contract.ErrorResult(err.Error())
 	}
-	for j, i := range asking {
+	for _, i := range asking {
 		said[i] = told
-		if ans.picked != nil && !slices.Contains(ans.picked, j) {
-			said[i] = contract.ErrorResult(told.Text()) // not picked: not done
-		}
 	}
-	switch {
-	case err != nil, ans.verdict == noAnswer:
+	if err != nil || ans.verdict == noAnswer {
 		return false, said
-	case ans.verdict == answeredYes:
-		return ans.picked == nil, said
 	}
-	// Anything but a yes stands for the rest of the step: another block
-	// of the same tool gets the same answer rather than a new question.
 	if a.stepAnswers == nil {
 		a.stepAnswers = map[string]contract.Result{}
 	}
 	for _, i := range asking {
 		a.stepAnswers[toolOf(blocks[i])] = said[i]
 	}
-	return false, said
+	return ans.verdict == answered, said
 }
 
 // callItem is a blocked call as the owner approves it: that call alone,
 // quoted the same.
 func callItem(block contract.Blocked) askItem {
-	return askItem{text: block.Action, name: "The call: " + block.Action, covers: guard.Cover{Call: block.Action}}
+	return askItem{text: block.Action, name: "The call: " + block.Action, covers: guard.Cover{Call: textutil.Or(block.Quoted, block.Action)}}
 }
 
 // firstLine is a question's first line: what its approvals name as the
@@ -404,7 +385,7 @@ func (a *agent) showAwaitingApproval(ctx context.Context) {
 	state.mu.Lock()
 	task := state.task
 	state.mu.Unlock()
-	text := onIt(task) + textutil.FirstLine(task.Goal, 140) + "\nWaiting for your approval in " + ApprovalsChat
+	text := onIt(task) + textutil.FirstLine(task.Goal, 0) + "\nWaiting for your approval in " + ApprovalsChat
 	state.engine.Messenger.Status(ctx, state.chat, task.ID, text, true)
 }
 
@@ -440,7 +421,7 @@ func toolOf(block contract.Blocked) string {
 // what to reply; the details follow below a rule.
 const (
 	replyOne  = "Reply yes to allow it, or tell me what to do instead."
-	replyPick = "Reply with the numbers of those to approve (such as 2, or 1 and 3), All to approve every one, or None."
+	replyPick = "Reply in your own words, or with All, None or the numbers of those to approve (such as 1 and 3)."
 	replyPlan = "Reply yes to approve the plan, or tell me what to do instead."
 	rule      = "\n\n———\n"
 )
@@ -448,14 +429,14 @@ const (
 // planQuestion is what the owner is asked about the agent's plan: its
 // first sentence and the question first; below the rule, the rest of the
 // plan's steps, the blocked calls with what each tool does and why it was
-// asked, the agent's own words beside them, and the plan approved before,
-// when this one changes it. A plan of several separate requests lists
-// them numbered after its first sentence, and the owner picks.
+// asked, the agent's own words beside them, and the plan the owner
+// answered about before, when this one changes it. A plan of several
+// separate requests lists them numbered after its first sentence.
 func (e *Engine) planQuestion(plan, before string, requests []string, blocks []contract.Blocked, reason string) string {
 	summary, steps, _ := strings.Cut(plan, "\n")
 	lead := "Claw's plan: " + strings.TrimSpace(summary)
 	if before != "" {
-		lead = "Claw wants to change the plan you approved: " + strings.TrimSpace(summary)
+		lead = "Claw wants to change the plan you answered about: " + strings.TrimSpace(summary)
 	}
 	reply := replyPlan
 	if len(requests) > 1 {
@@ -471,7 +452,7 @@ func (e *Engine) planQuestion(plan, before string, requests []string, blocks []c
 		details = append(details, because)
 	}
 	if before != "" {
-		details = append(details, "The plan you approved before:\n"+before)
+		details = append(details, "The plan you answered about before:\n"+before)
 	}
 	return lead + "\n" + reply + rule + strings.Join(details, "\n\n")
 }
@@ -522,14 +503,11 @@ func (e *Engine) describe(block contract.Blocked, indent string) string {
 // agentsReason is the agent's own words beside the blocked calls, marked
 // as its own, or "".
 func (e *Engine) agentsReason(reason string) string {
-	if reason = textutil.OneLine(e.Redact(reason), reasonChars); reason != "" {
+	if reason = textutil.Flatten(e.Redact(reason)); reason != "" {
 		return "Its reason: " + reason
 	}
 	return ""
 }
-
-// reasonChars bounds the agent's own words quoted in a question.
-const reasonChars = 300
 
 // blockedTools are the tools of the blocked calls a plan was asked about:
 // what its approval covers.

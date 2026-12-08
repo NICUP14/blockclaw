@@ -10,13 +10,10 @@ import (
 
 // Claw is idle when no task has run or been queued (one waiting for the
 // owner's answer does not count) and the owner has sent nothing for
-// idleAfter. The modules then hear it once (contract.IdleListener), and
+// as long as the providers keep a cached prompt (cacheLifetime): by then
+// the next task reads its context afresh anyway. The modules then hear it once (contract.IdleListener), and
 // again only after the next activity has died down.
 // What is done then, and how often, each module decides.
-
-// idleAfter is how quiet Claw must be to count as idle: past any prompt
-// cache's lifetime, and long enough that the owner has stepped away.
-const idleAfter = 45 * time.Minute
 
 // idleCheckEvery is how often the kernel looks whether it has gone idle.
 // Tests shorten it.
@@ -67,7 +64,7 @@ func (k *Kernel) wentIdle() bool {
 	}
 	k.quiet.mu.Lock()
 	defer k.quiet.mu.Unlock()
-	if k.quiet.heard || k.clock().Sub(k.quiet.last) < idleAfter {
+	if k.quiet.heard || k.clock().Sub(k.quiet.last) < k.cacheLifetime() {
 		return false
 	}
 	k.quiet.heard = true

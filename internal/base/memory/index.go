@@ -174,12 +174,8 @@ func (m *Memory) search(query string, limit int) ([]Line, error) {
 	if err := m.sync(); err != nil {
 		return nil, err
 	}
-	limits := m.limits().Search
-	switch {
-	case limit <= 0:
-		limit = limits.Default
-	case limit > limits.Most:
-		limit = limits.Most
+	if limit <= 0 {
+		limit = -1 // every match: SQLite reads a negative LIMIT as none
 	}
 	return m.ranked(query, limit)
 }

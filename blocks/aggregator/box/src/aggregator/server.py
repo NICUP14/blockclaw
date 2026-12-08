@@ -82,11 +82,15 @@ def every_minutes() -> int:
 # --- read: looking -----------------------------------------------------------
 
 @tool(LOOKS)
-def check() -> str:
-    """The relevant stories no digest has shown and none marked seen, whose last item is at most two days
-    old, newest first, one line each: headline, topic, score and number of sources. A story stays listed until a digest
-    shows it, it is marked seen or called not relevant, or two days pass without a new item. Model-free
-    and cheap; the same answer until something changes. Writes nothing."""
+def check(since: str = "", topic: str | None = None,
+          min_score: Annotated[float, Field(ge=0, le=1)] | None = None) -> str:
+    """The relevant stories not marked seen that came, or gained an item, after since, of one topic when given,
+    newest first, one line each: headline, topic, score and number of sources; without since, every one kept,
+    however old. since: a date and time with its UTC offset, such as 2026-12-07T10:05:00+02:00. min_score: list
+    only stories scoring at least this (0 to 1); without it, those at notable or above. When it lists any, its
+    first line gives the time of the newest, which as since next time lists only what came or grew after it;
+    with nothing new the answer stays the same. What a digest has shown makes no difference. Model-free and
+    cheap. Writes nothing."""
     database, now = db(), time.time()
     if not database.execute("SELECT 1 FROM topics LIMIT 1").fetchone():
         return "No topics set: nothing is scored. Ask the owner what to follow, then set_topics."
@@ -97,12 +101,18 @@ def check() -> str:
     if now - last_run > late * 60:
         stale = (f"\nThe scorer has not run for over {late} minutes "
                  "(journalctl -u aggregator-score in the box).")
-    rows = store.notable_new(database, now)
+    rows = store.notable_since(database, store.since_time(since), topic, min_score)
+    after = f"since {since}" if since else "of all kept"
+    if min_score is not None:
+        after += f" scoring at least {min_score:g}"
     if not rows:
-        return "No relevant story that no digest has shown, from the last two days." + stale
+        return f"No relevant story {after}." + stale
     noun = "story" if len(rows) == 1 else "stories"
     lines = "\n".join(present.headline(row, row["sources"]) for row in rows)
-    return f"{len(rows)} relevant {noun} no digest has shown, from the last two days:\n{lines}" + stale
+    # The newest time leads: past the input guard only the beginning of
+    # an answer is read, and the next check needs this.
+    newest = store.as_since(max(row["last"] for row in rows))
+    return f"{len(rows)} relevant {noun} {after}, the newest at {newest}:\n{lines}" + stale
 
 
 @tool(CHANGES)

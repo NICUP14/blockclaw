@@ -62,9 +62,6 @@ func (a *Assistant) role() string {
 	return a.Role
 }
 
-// maxAnswerTokens bounds each turn of the message pass.
-const maxAnswerTokens = 2000
-
 // instructions reads a helper's instructions file.
 func (a *Assistant) instructions(name string) (string, error) {
 	data, err := os.ReadFile(a.Prompt(name))

@@ -257,8 +257,8 @@ func (a *agent) summarise(ctx context.Context, outcome *ending) string {
 	if outcome.Silent {
 		return ""
 	}
-	brief := fmt.Sprintf("Asked: %s. Outcome: %s", textutil.FirstLine(task.Goal, 200), textutil.FirstLine(outcome.Text, 300))
-	if task.Steps <= shortTaskSteps || outcome.Status != store.TaskDone || len(a.messages) == 0 {
+	brief := fmt.Sprintf("Asked: %s. Outcome: %s", textutil.FirstLine(task.Goal, 0), textutil.FirstLine(outcome.Text, 0))
+	if task.Steps <= a.state.engine.settings().Tasks.ShortSteps || outcome.Status != store.TaskDone || len(a.messages) == 0 {
 		return brief
 	}
 
@@ -273,7 +273,7 @@ func (a *agent) summarise(ctx context.Context, outcome *ending) string {
 	if err != nil || strings.TrimSpace(response.Text()) == "" {
 		return brief
 	}
-	return textutil.OneLine(response.Text(), 700)
+	return textutil.Flatten(response.Text())
 }
 
 // elapsed writes a duration the way a status line needs it: 42s, 3m10s.

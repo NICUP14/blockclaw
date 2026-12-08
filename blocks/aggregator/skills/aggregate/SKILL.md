@@ -22,11 +22,23 @@ Nothing is followed until the owner says what they care about.
 ## Reading what came in
 
 - Anything not seen before counts as new, however long ago it was published: a feed's first read brings what it holds now, its older items too.
-- `check` lists the relevant stories no digest has shown and none marked seen, from the last two days, newest first, one line each: headline, topic, score and number of sources. It costs nothing and moves no mark; the News job runs it every hour.
-- `digest` gives the best new stories with their sources, scores and why each matched. Showing them moves the digest's mark, so they do not come again as new. `new_only: false` with `hours` shows a period again, shown or not.
+- `check` lists the relevant stories that came, or gained an item, after `since`, of one `topic` when given, one line each; its first line gives the time of the newest. Without `since` it lists every relevant story kept, however old; `min_score` (0 to 1) lists only those scoring at least that, for the strongest ones from long ago. It costs nothing, keeps nothing and is the same whoever asks.
+- `digest` gives the best new stories with their sources, scores and why each matched. Showing them moves the digest's mark, the owner's own, so they do not come again as new when the owner asks. `new_only: false` with `hours` shows a period again, shown or not.
 - `article` gives an item's whole text, in parts (`offset`). Read it before you summarise a story: titles mislead.
 - `search` looks through everything collected (words, "phrases", -exclusions).
 - Scores run from 0 to 1. About 0.45 and up is relevant; 0.35 to 0.45 is worth a glance; a story carried by several sources scores a little higher. Those are the defaults of the settings `notable` and `candidate`.
+
+## A job that follows the news
+
+The block ships no news job: news comes by topic. When the owner asks for news on a subject to come by itself (every hour, each morning), make a job for it with `jobs` action `save`:
+
+- `check`: `[{tool: aggregator.check, args: {since: "$last-check", topic: <the topic>}}]`. `$last-check` is the link `[last-check](…)` in the job's notebook. Leave `topic` out for every topic. The topic must exist: `topics` lists them; when none fits, agree one with the owner and add it with `set_topics` first.
+- `prompt`: what the owner asked for: the check's lines are the stories that came since the last check; report the ones that matter, reading one with `article` when its headline is not enough; then rewrite the notebook with `[last-check](<the newest time on the check's first line>)`.
+- `mode` `read`, `role` `fast`, a `chat` named after the subject, and a `schedule` a few minutes after a scorer run (`config` shows `score_every_minutes`; the scorer runs on the clock, at :00 and :30 by default).
+
+Then start it once with `jobs` action `run`, with the `request` to write only `[last-check](<now, a date and time>)` in its notebook and report nothing: without it, its first check lists every story collected. To read news again from an earlier time, ask for a run the same way with that time.
+
+A job's run never calls `digest` with `new_only`: that moves the owner's own mark.
 
 ## Searching now: query versus digest
 
@@ -55,7 +67,7 @@ Every number the aggregator works by is a setting: how often it scores (`score_e
 2. Write the whole file back with `files` (`action` `write`, that path), changed only where the owner asked, every other line and comment kept. Claw asks the owner, quoting the file; their yes writes it. Do not retry it on your own. Only the lead writes it: a worker cannot ask the owner.
 3. Tell them it applies within five minutes, without a rebuild.
 
-When they change `score_every_minutes`, say that the News job's schedule should stay a few minutes after one of the scorer's runs (its :05 suits 30 and 60 minutes) and that it is theirs to change on the host: `sudoedit /etc/claw/jobs/aggregator.yaml`. Never change a setting they did not ask for; a value out of its range is ignored, and `config` says so.
+When they change `score_every_minutes`, say that each news job's schedule should stay a few minutes after one of the scorer's runs (:05 suits 30 and 60 minutes) and offer to move the news jobs you made (`jobs` action `save`). Never change a setting they did not ask for; a value out of its range is ignored, and `config` says so.
 
 ## Keeping and handing on
 

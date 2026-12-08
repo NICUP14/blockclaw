@@ -57,7 +57,7 @@ func TestATidyArchivesWhatItDropsInsteadOfDeletingIt(t *testing.T) {
 	if background := f.Background(""); strings.Contains(background, "0101") || strings.Contains(background, archiveDir) {
 		t.Errorf("a task's background shows the archive:\n%s", background)
 	}
-	if recalled, err := f.Recall("Ana phone 0101", 0); err != nil || strings.Contains(strings.Join(recalled.Items, "\n"), "0101") {
+	if recalled, err := f.Recall("Ana phone 0101"); err != nil || strings.Contains(strings.Join(recalled.Items, "\n"), "0101") {
 		t.Errorf("recall = %v, %v; want the archived entry left out", recalled.Items, err)
 	}
 	// A search finds it, marked as archived.

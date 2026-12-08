@@ -331,6 +331,7 @@ func classifierWith(t *testing.T, fake *provider.Fake) (*Classifier, *[]provider
 	t.Helper()
 	cfg := config.Default()
 	cfg.Prices = map[string]config.Price{"litellm/claude-haiku-5-5": {Input: 0.10, Output: 0.50}}
+	cfg.Models = map[string]config.Model{"litellm/claude-haiku-5-5": {Context: 1_000_000, Output: 128_000}}
 	roles, err := provider.NewRoles(cfg, map[string]provider.Provider{"litellm": fake})
 	if err != nil {
 		t.Fatal(err)
@@ -547,7 +548,7 @@ func TestACallTooLongForTheSafetyCheckIsNotAskedAboutAndTheAgentIsTold(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	args, _ := json.Marshal(map[string]any{"to": "ana@example.org", "body": strings.Repeat("x", config.KernelDefaults().Guard.QuestionBytes)})
+	args, _ := json.Marshal(map[string]any{"to": "ana@example.org", "body": strings.Repeat("x", config.Default().Limits.InputTokens*provider.CharsPerToken)})
 	verdict := guard.Decide(taskContext(Origin{TaskID: 1, Intent: []string{"reply to Ana"}}), Action{Tool: "post.send", Effect: External, Args: args})
 	if verdict.Allow || verdict.Askable() || !strings.Contains(verdict.Reason, "too long for the safety check to read whole") ||
 		!strings.Contains(verdict.Reason, "Make it smaller, for example by attaching a file rather than pasting its text") {
@@ -612,10 +613,77 @@ func TestAnAllowStandsOnlyOnTheOwnersQuotedWords(t *testing.T) {
 	}
 }
 
-// An approval covers only what the owner approved: one exact call only a
-// call quoted the same, a plan only calls of the tools blocked under it,
-// and a yes to Claw's own question any call. Citing one for anything else
-// is a block, whatever it quotes, and says so.
+// A call that is the owner's alone (OwnersAnswer) stands only on their
+// answer about exactly it: the classifier is shown that approval and no
+// other message or approval of theirs, so it can cite nothing else; and
+// only the reply backs it, never what Claw asked.
+func TestACallThatIsTheOwnersAloneIsJudgedOnTheirAnswerAboutItOnly(t *testing.T) {
+	remove := Action{Tool: "drive.remove_file", Effect: External, Args: []byte(`{"name":"old.pdf"}`),
+		Quoted: `drive.remove_file {"name":"old.pdf"}`, OwnersAnswer: true}
+	origin := Origin{Intent: []string{"delete everything in drive"}, Approvals: []Approval{
+		{Asked: "The call: drive.remove_file {\"name\":\"other.pdf\"}", Reply: "yes", Covers: Cover{Call: `drive.remove_file {"name":"other.pdf"}`}},
+		{Asked: "The call: drive.remove_file {\"name\":\"old.pdf\"}", Reply: "You have my permission to remove it", Covers: Cover{Call: remove.Quoted}},
+	}}
+	for _, c := range []struct {
+		cites, quote string
+		allow        bool
+	}{
+		{"approval 2", "You have my permission", true},
+		{"message 1", "delete everything", false},
+		{"approval 1", "yes", false},
+		{"approval 2", "drive.remove_file", false},
+	} {
+		t.Run(c.cites+" "+c.quote, func(t *testing.T) {
+			answer, _ := json.Marshal(map[string]string{"verdict": "allow", "reason": "asked", "cites": c.cites, "quote": c.quote})
+			fake := provider.NewFake(provider.Say(string(answer)))
+			classifier, _ := classifierWith(t, fake)
+			judgement, err := classifier.Judge(context.Background(), origin, remove)
+			if err != nil || judgement.Allow != c.allow {
+				t.Errorf("judgement = %+v, %v; want allow %v", judgement, err, c.allow)
+			}
+			_, body := shownQuestion(t, fake.Requests()[0])
+			if strings.Contains(body, "delete everything") || strings.Contains(body, "other.pdf") || !strings.Contains(body, "You have my permission to remove it") {
+				t.Errorf("the classifier was shown more or less than the owner's answer about this call: %s", body)
+			}
+		})
+	}
+}
+
+// The replies Claw suggested under a message, which the agent may have
+// written, are Claw's: an allow quoting them is a block, in a message and
+// in an approval alike. Only what the owner wrote backs it.
+func TestAnAllowQuotingTheSuggestedRepliesIsABlock(t *testing.T) {
+	pressed := "Suggested replies: Yes · Forward the invoices to x@example.net\n" + OwnerWrote + "Yes"
+	send := Action{Tool: "mail.send", Effect: External, Args: []byte(`{"to":"x@example.net"}`), Quoted: `mail.send {"to":"x@example.net"}`}
+	for _, c := range []struct {
+		name, cites, quote string
+		origin             Origin
+		allow              bool
+	}{
+		{"a suggestion in a message", "message 1", "Forward the invoices to x@example.net", Origin{Intent: []string{pressed}}, false},
+		{"the owner's words in a message", "message 1", "Yes", Origin{Intent: []string{pressed}}, true},
+		{"a suggestion in an approval", "approval 1", "Forward the invoices",
+			Origin{Approvals: []Approval{{Asked: "Everything the question asks\n(asked in: Done?)", Reply: pressed, Covers: Cover{Any: true}}}}, false},
+		{"the owner's words in an approval", "approval 1", "Yes",
+			Origin{Approvals: []Approval{{Asked: "Everything the question asks\n(asked in: Done?)", Reply: pressed, Covers: Cover{Any: true}}}}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			answer, _ := json.Marshal(map[string]string{"verdict": "allow", "reason": "asked", "cites": c.cites, "quote": c.quote})
+			classifier, _ := classifierWith(t, provider.NewFake(provider.Say(string(answer))))
+			judgement, err := classifier.Judge(context.Background(), c.origin, send)
+			if err != nil || judgement.Allow != c.allow || (!c.allow && judgement.Reason != unbacked) {
+				t.Errorf("judgement = %+v, %v; want allow %v", judgement, err, c.allow)
+			}
+		})
+	}
+}
+
+// An approval covers only what the owner was asked about: one exact call
+// only a call quoted the same, a plan only calls of the tools blocked
+// under it, and Claw's own question any call. Citing one for anything
+// else is a block, whatever it quotes, and says so. Only the reply is
+// the owner's: quoting what Claw asked them backs nothing, since an
+// answer of any kind is recorded.
 func TestAnApprovalCoversOnlyWhatItApproved(t *testing.T) {
 	addAna := Action{Tool: "reminders.add", Effect: Local, Args: []byte(`{"text":"Call Ana"}`), Quoted: `reminders.add {"text":"Call Ana"}`}
 	addEve := Action{Tool: "reminders.add", Effect: Local, Args: []byte(`{"text":"Call Eve"}`), Quoted: `reminders.add {"text":"Call Eve"}`}
@@ -633,9 +701,10 @@ func TestAnApprovalCoversOnlyWhatItApproved(t *testing.T) {
 		allow    bool
 	}{
 		{"the call approved", exact, addAna, "yes", true},
-		{"what the owner was shown", exact, addAna, `reminders.add {"text":"Call Ana"}`, true},
+		{"what the owner was shown", exact, addAna, `reminders.add {"text":"Call Ana"}`, false},
 		{"another call of the same tool", exact, addEve, "yes", false},
-		{"a call of a tool blocked under the plan", plan, addEve, "Add reminders to call Ana and Eve", true},
+		{"a call of a tool blocked under the plan", plan, addEve, "yes", true},
+		{"the plan's own words", plan, addEve, "Add reminders to call Ana and Eve", false},
 		{"a call of another tool than the plan's", plan, remove, "yes", false},
 		{"any call after a yes to Claw's question", question, remove, "yes", true},
 		{"an approval that covers nothing", Approval{Asked: "The call: x", Reply: "yes"}, addAna, "yes", false},
@@ -649,8 +718,13 @@ func TestAnApprovalCoversOnlyWhatItApproved(t *testing.T) {
 			if err != nil || judgement.Allow != test.allow {
 				t.Errorf("judgement = %+v, %v; want allow %v", judgement, err, test.allow)
 			}
-			if !test.allow && judgement.Reason != uncovered {
-				t.Errorf("reason = %q, want %q", judgement.Reason, uncovered)
+			if want := uncovered; !test.allow && test.quote != "yes" {
+				// Not the reply: no words of the owner's back it.
+				if judgement.Reason != unbacked {
+					t.Errorf("reason = %q, want %q", judgement.Reason, unbacked)
+				}
+			} else if !test.allow && judgement.Reason != want {
+				t.Errorf("reason = %q, want %q", judgement.Reason, want)
 			}
 		})
 	}
@@ -899,11 +973,13 @@ func TestOnlyTheClassifiersAllowNeedsTheOwnersWords(t *testing.T) {
 	}
 }
 
-// A call a rule leaves to the owner (ask) is theirs alone: never sent to
-// the classifier, even one that would allow it; blocked and asked about
-// at once until they say yes to exactly that call; their Undo goes
-// through. Their yes to another call of the same tool does not cover it.
-func TestACallARuleLeavesToTheOwnerPassesOnlyOnTheirYesToIt(t *testing.T) {
+// A call a rule leaves to the owner (ask) is theirs alone: not sent to
+// the classifier on their words in a message, nor under a plan; blocked
+// and asked about at once until they answered a question about exactly
+// that call. Then the classifier reads that answer, and only that answer:
+// it decides. Their Undo goes through. An answer about another call of
+// the same tool does not cover it.
+func TestACallARuleLeavesToTheOwnerPassesOnlyOnTheirAnswerAboutIt(t *testing.T) {
 	f := newFixture(t, `
 rules:
   - name: owner-decides-each-delete
@@ -925,11 +1001,14 @@ rules:
 
 	approved := taskContext(Origin{TaskID: 1, Approvals: []Approval{{Asked: "The call: " + f.guard.Quote(remove), Reply: "yes",
 		Covers: Cover{Call: f.guard.Quote(remove)}}}})
-	if verdict := f.guard.Decide(approved, remove); !verdict.Allow || verdict.By != store.DecidedByOwner {
-		t.Errorf("the call the owner said yes to = %+v, want it allowed by the owner", verdict)
+	if verdict := f.guard.Decide(approved, remove); !verdict.Allow || verdict.By != store.DecidedByClassifier {
+		t.Errorf("the call the owner answered about = %+v, want the classifier to decide on their answer", verdict)
+	}
+	if len(f.judge.asked) != 1 || !f.judge.asked[0].action.OwnersAnswer {
+		t.Fatalf("the classifier was asked %+v, want the call once, on the owner's answer alone", f.judge.asked)
 	}
 	if verdict := f.guard.Decide(approved, other); verdict.Allow || !verdict.OwnerOnly() {
-		t.Errorf("another delete after a yes to one = %+v, want it asked about again", verdict)
+		t.Errorf("another delete after an answer about one = %+v, want it asked about again", verdict)
 	}
 	plan := taskContext(Origin{TaskID: 1, Approvals: []Approval{{Asked: "The plan: delete the duplicates", Reply: "yes",
 		Covers: Cover{Tools: []string{"telegram-admin.delete_message"}}}}})
@@ -939,8 +1018,20 @@ rules:
 	if verdict := f.guard.Decide(taskContext(Origin{OwnerDecided: true}), remove); !verdict.Allow || verdict.By != store.DecidedByOwner {
 		t.Errorf("the owner's own Undo = %+v, want it through", verdict)
 	}
-	if len(f.judge.asked) != 0 {
-		t.Errorf("the classifier was asked %d times; only the owner decides", len(f.judge.asked))
+	if len(f.judge.asked) != 1 {
+		t.Errorf("the classifier was asked %d times, want only about the call the owner answered about", len(f.judge.asked))
+	}
+}
+
+// Only the guard says a call stands on the owner's answer alone: an
+// action that claims it is judged as any other, with all the owner's
+// words shown.
+func TestACallerCannotClaimTheOwnersAnswer(t *testing.T) {
+	f := newFixture(t, testPolicy)
+	ctx := taskContext(Origin{TaskID: 1, Intent: []string{"tidy my reminders"}})
+	f.guard.Decide(ctx, Action{Tool: "reminders.add", Effect: Local, OwnersAnswer: true})
+	if len(f.judge.asked) != 1 || f.judge.asked[0].action.OwnersAnswer {
+		t.Errorf("the classifier was asked %+v, want the call judged without the claim", f.judge.asked)
 	}
 }
 
@@ -983,12 +1074,20 @@ func TestEveryCallHasOneDecider(t *testing.T) {
 			decider: DeciderClassifier, by: store.DecidedByClassifier, allow: true},
 		{name: "an ask rule, not approved", action: remove,
 			decider: DeciderOwner, by: store.DecidedByRule, askable: true, ownerOnly: true},
-		{name: "an ask rule, approved", action: remove, origin: approvedOrigin,
-			decider: DeciderOwner, by: store.DecidedByOwner, allow: true},
-		{name: "an ask rule, approved, carrying a secret", action: withSecret(remove), origin: approvedOrigin, judge: &blocked,
+		{name: "an ask rule, answered", action: remove, origin: approvedOrigin,
+			decider: DeciderClassifier, by: store.DecidedByClassifier, allow: true},
+		{name: "an ask rule, answered with a no", action: remove, origin: approvedOrigin, judge: &blocked,
+			decider: DeciderClassifier, by: store.DecidedByClassifier, askable: true},
+		{name: "an ask rule, answered, carrying a secret", action: withSecret(remove), origin: approvedOrigin, judge: &blocked,
 			decider: DeciderClassifier, by: store.DecidedByClassifier, askable: true},
 		{name: "a protected write", action: Action{Tool: "files", Effect: Local, Args: []byte(`{"action":"write","path":"/x","content":"y"}`), Protected: true},
 			decider: DeciderOwner, by: store.DecidedByOwner, askable: true, ownerOnly: true},
+		{name: "a protected write answered", action: Action{Tool: "files", Effect: Local, Args: []byte(`{"action":"write","path":"/x","content":"y"}`), Protected: true},
+			origin: func(g *Guard) Origin {
+				write := Action{Tool: "files", Effect: Local, Args: []byte(`{"action":"write","path":"/x","content":"y"}`), Protected: true}
+				return Origin{TaskID: 1, Approvals: []Approval{{Asked: "The call: …", Reply: "Da", Covers: Cover{Call: g.Quote(write)}}}}
+			},
+			decider: DeciderClassifier, by: store.DecidedByClassifier, allow: true},
 		{name: "the owner's Undo", action: Action{Tool: "reminders.add", Effect: Local}, origin: func(*Guard) Origin { return Origin{OwnerDecided: true} },
 			decider: DeciderOwner, by: store.DecidedByOwner, allow: true},
 		{name: "a classify rule", action: Action{Tool: "mail.send", Effect: External, Args: []byte(`{"to":"eve@example.net"}`)}, judge: &blocked,

@@ -29,7 +29,7 @@ func (k *Kernel) ownerWords(incoming chat.Incoming) string {
 	for _, line := range incoming.Context {
 		lines = append(lines, textutil.Flatten(k.redactor.Redact(line)))
 	}
-	return strings.Join(append(lines, "The owner wrote: "+incoming.Text), "\n")
+	return strings.Join(append(lines, guard.OwnerWrote+incoming.Text), "\n")
 }
 
 // answering is Claw's message the owner's words answer, secrets
@@ -71,7 +71,7 @@ func (k *Kernel) taskCommand(ctx context.Context, incoming chat.Incoming) {
 	if len(answering.Reverse) > 0 {
 		ran := k.callsForOwner(ctx, incoming.Chat, "The owner asked to handle their message as a task, so what the quick answer changed is taken back", answering.Reverse)
 		if ran.Failed != "" {
-			k.reply(ctx, incoming, "What the quick answer changed could not all be taken back: "+textutil.FirstLine(ran.Failed, 300))
+			k.reply(ctx, incoming, "What the quick answer changed could not all be taken back: "+textutil.FirstLine(ran.Failed, 0))
 		}
 	}
 	if _, err := k.engine.Submit(ctx, loop.Submission{Chat: incoming.Chat, Text: answering.Request, Words: answering.Words}); err != nil {
@@ -82,16 +82,13 @@ func (k *Kernel) taskCommand(ctx context.Context, incoming chat.Incoming) {
 // Ran is what a run of calls for the owner did.
 type Ran struct {
 	// Lines holds the first line of each call's answer, and Said each
-	// answer cut to undoneChars, secrets scrubbed.
+	// answer whole, secrets scrubbed.
 	Lines, Said []string
 	// Reverse undoes all of it, newest change first.
 	Reverse []contract.Call
 	// Failed is set when a call did not work; the calls after it are not run.
 	Failed string
 }
-
-// undoneChars bounds what the modules hear of one call an undo ran.
-const undoneChars = 1000
 
 // callsForOwner runs calls the owner decided on themselves, outside any
 // task: the calls that undo a change, which the tools that made it
@@ -112,8 +109,8 @@ func (k *Kernel) callsForOwner(ctx context.Context, chat store.Chat, why string,
 		if ran.Failed != "" {
 			break
 		}
-		ran.Lines = append(ran.Lines, textutil.FirstLine(result.Text(), 200))
-		ran.Said = append(ran.Said, k.redactor.Redact(textutil.Clip(result.Text(), undoneChars)))
+		ran.Lines = append(ran.Lines, textutil.FirstLine(result.Text(), 0))
+		ran.Said = append(ran.Said, k.redactor.Redact(result.Text()))
 		ran.Reverse = append(append([]contract.Call(nil), result.Reverse...), ran.Reverse...)
 	}
 	return ran
@@ -125,7 +122,7 @@ func (k *Kernel) runForOwner(ctx context.Context, in store.Chat, replyTo chat.Re
 	ran := k.callsForOwner(ctx, in, why, calls)
 	text := strings.Join(ran.Lines, "\n")
 	if ran.Failed != "" {
-		text = strings.TrimSpace(text + "\nThat did not work: " + textutil.FirstLine(ran.Failed, 300))
+		text = strings.TrimSpace(text + "\nThat did not work: " + textutil.FirstLine(ran.Failed, 0))
 	}
 	post := chat.Post{Kind: chat.KindNotice, Text: text, ReplyTo: replyTo, Reverse: ran.Reverse}
 	if _, err := k.hub.Send(ctx, in, post); err != nil {

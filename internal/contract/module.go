@@ -100,6 +100,11 @@ type Host interface {
 	Now() time.Time
 	// Roles lists the model roles a task may be given.
 	Roles() []string
+	// InputBytes is the input guard (config.yaml, limits.input_tokens) in
+	// bytes as the token estimate counts them (provider.TextBytes): the most one piece
+	// of outside text a module hands a model may be, as for a task's tool
+	// results.
+	InputBytes() int
 
 	// Post sends a message to the owner.
 	Post(ctx context.Context, message Message) error
@@ -221,11 +226,10 @@ type HealthReporter interface {
 // from which it may pick items by number for the task. The kernel names
 // no module: each heads what it recalls in its own words.
 type Recaller interface {
-	// Recall returns at most limit items, the most relevant first, each
+	// Recall returns the items that match, the most relevant first, each
 	// written for a reader and standing on its own, under the module's
-	// heading. When everything fits within limit, it may return
-	// everything.
-	Recall(query string, limit int) (Recalled, error)
+	// heading. How much is the module's own setting.
+	Recall(query string) (Recalled, error)
 }
 
 // Recalled is what one module recalled: its heading, such as "From
@@ -364,8 +368,8 @@ type TaskEnd struct {
 	// posted, such as a job that found nothing to report.
 	PostedIn string
 	// Messages are what the owner wrote in the task's chat for it, in
-	// order, each with its time: their request and every reply since, the
-	// latest few. They are the owner's own words: a reply that approved
+	// order, each with its time: their request and every reply since,
+	// each whole. They are the owner's own words: a reply that approved
 	// something comes once, with what it approved as the question it
 	// answered. Nothing they passed on is among them, and not the words a
 	// module started the task with. A task that ends again after a follow-up brings them all again.
@@ -414,9 +418,10 @@ type CompactionListener interface {
 type Compaction struct {
 	TaskID int64
 	Chat   string
-	// Turns is the conversation as plain text, secrets scrubbed, cut to a
-	// bounded length.
-	Turns string
+	// Turns is the conversation as plain text, secrets scrubbed, oldest
+	// first: each said, called or answered part whole. How much of it a
+	// listener reads is its own business.
+	Turns []string
 }
 
 // FeedbackListener is a module that hears the owner's reactions to a task:

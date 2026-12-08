@@ -142,27 +142,35 @@ func TestTheSettingsFileChangesTheLimitsWithoutARestart(t *testing.T) {
 	}
 	l := opened.(*Log)
 	t.Cleanup(func() { l.Close() })
-	for _, where := range []string{"one", "two", "three"} {
+	summary := func(where string) string {
+		t.Helper()
 		l.Problem(contract.Problem{Kind: "tool-failure", Where: where, Summary: "failed at " + where})
+		issues, err := l.List(Filter{Status: StatusOpen})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, issue := range issues {
+			if issue.Where == where {
+				return issue.Summary
+			}
+		}
+		t.Fatalf("no issue at %s", where)
+		return ""
 	}
-	shown := func() int {
-		text, _ := command(t, l, "issues", contract.CommandRequest{})
-		return strings.Count(text, "\n- #")
-	}
-	if n := shown(); n != 3 {
-		t.Fatalf("/issues showed %d issues", n)
+	if got := summary("one"); got != "failed at one" {
+		t.Fatalf("summary = %q", got)
 	}
 
-	host.WriteSettings(t, "chat:\n  shown: 2\n")
-	if n := shown(); n != 2 {
-		t.Errorf("/issues showed %d issues after chat.shown: 2", n)
+	host.WriteSettings(t, "stored:\n  summary_chars: 6\n")
+	if got := summary("two"); got != "faile…" {
+		t.Errorf("summary = %q after stored.summary_chars: 6", got)
 	}
 
-	host.WriteSettings(t, "chat:\n  shown: none\n")
-	if n := shown(); n != 2 {
-		t.Errorf("a bad file replaced the last good settings: /issues showed %d", n)
+	host.WriteSettings(t, "stored:\n  summary_chars: none\n")
+	if got := summary("three"); got != "faile…" {
+		t.Errorf("a bad file replaced the last good settings: summary %q", got)
 	}
-	if health := strings.Join(l.Health(context.Background()), "\n"); !strings.Contains(health, `chat.shown: "none" is not a whole number`) {
+	if health := strings.Join(l.Health(context.Background()), "\n"); !strings.Contains(health, `stored.summary_chars: "none" is not a whole number`) {
 		t.Errorf("health = %q", health)
 	}
 }

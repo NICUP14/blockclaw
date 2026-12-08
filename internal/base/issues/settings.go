@@ -2,7 +2,6 @@ package issues
 
 import (
 	"context"
-	"errors"
 )
 
 // Settings are the issue log's limits, from /etc/claw/issues/config.yaml
@@ -19,16 +18,6 @@ type Settings struct {
 		FixChars      int `yaml:"fix_chars"`
 		Tasks         int `yaml:"tasks"`
 	} `yaml:"stored"`
-	// List is issues.list.
-	List struct {
-		Default int `yaml:"default"`
-		Most    int `yaml:"most"`
-	} `yaml:"list"`
-	// Chat is the owner's /issues.
-	Chat struct {
-		Shown        int `yaml:"shown"`
-		SummaryChars int `yaml:"summary_chars"`
-	} `yaml:"chat"`
 	// Complaint is an issue filed from a result the owner disliked, or the
 	// issue command.
 	Complaint struct {
@@ -37,22 +26,12 @@ type Settings struct {
 	} `yaml:"complaint"`
 }
 
-// Check holds what depends on more than one value.
-func (s Settings) Check() error {
-	if s.List.Default > s.List.Most {
-		return errors.New("list.default is more than list.most")
-	}
-	return nil
-}
-
 // Defaults are the settings without a file.
 func Defaults() Settings {
 	var s Settings
 	s.Stored.SummaryChars, s.Stored.WhereChars = 200, 80
 	s.Stored.EvidenceLines, s.Stored.EvidenceChars = 6, 800
 	s.Stored.FixChars, s.Stored.Tasks = 1000, 10
-	s.List.Default, s.List.Most = 20, 100
-	s.Chat.Shown, s.Chat.SummaryChars = 15, 140
 	s.Complaint.NoteChars, s.Complaint.GoalChars = 300, 300
 	return s
 }

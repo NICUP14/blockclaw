@@ -56,6 +56,10 @@ func (h *moduleHost) Roles() []string {
 	return slices.Sorted(maps.Keys(h.kernel.config.Roles))
 }
 
+func (h *moduleHost) InputBytes() int {
+	return provider.TextBytes(h.kernel.currentConfig().Limits.InputTokens)
+}
+
 // Post sends a message to the owner, in the named chat it names (or
 // the home chat headed by its name, where the channel cannot open chats), at the
 // level the module chose or under the needs_you policy, with the replies it

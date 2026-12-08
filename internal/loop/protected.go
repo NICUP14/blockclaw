@@ -67,6 +67,7 @@ func (a *agent) writeProtected(ctx context.Context, raw json.RawMessage, path st
 			file, box, path, chat.FormatSize(int64(len(args.Content))), args.Content),
 		Reason: verdict.Reason,
 		Tool:   toolFiles,
+		Quoted: e.Guard.Quote(action),
 	}
 	// The owner reads all of it before saying yes, in one message of their
 	// channel, so a part they did not see can never ride along.
@@ -78,10 +79,17 @@ func (a *agent) writeProtected(ctx context.Context, raw json.RawMessage, path st
 		return contract.ErrorResult(fmt.Sprintf("the owner reads protected configuration whole, in one message, before saying yes, and this is %d characters too long for one. "+
 			"Ask the owner to change it on the host instead", -room))
 	}
-	allowed, said := a.askAbout(ctx, block)
-	verdict.Allow = allowed
-	if !allowed {
+	replied, said := a.askAbout(ctx, block)
+	if replied {
+		// The classifier reads their answer about exactly this write.
+		ctx = guard.WithOrigin(ctx, a.origin)
+		verdict = e.Guard.Decide(ctx, action)
+	}
+	if !replied || !verdict.Allow {
 		e.Guard.Record(ctx, action, verdict, guard.Outcome{})
+		if replied {
+			return contract.ErrorResult(said.Text() + "\nThe write was not done: " + verdict.Reason)
+		}
 		return said
 	}
 
@@ -91,10 +99,10 @@ func (a *agent) writeProtected(ctx context.Context, raw json.RawMessage, path st
 	if err != nil {
 		outcome.Error = err.Error()
 		e.Guard.Record(ctx, action, verdict, outcome)
-		return contract.ErrorResult(e.Redact(fmt.Sprintf("The owner approved it, but the write failed: %v", err)))
+		return contract.ErrorResult(e.Redact(fmt.Sprintf("The owner's answer allows it, but the write failed: %v", err)))
 	}
 	e.Guard.Record(ctx, action, verdict, outcome)
-	return contract.TextResult(fmt.Sprintf("The owner approved it. Wrote %s to %s; it is locked again, and the %s box's servers start again with it.",
+	return contract.TextResult(fmt.Sprintf("The owner's answer allows it. Wrote %s to %s; it is locked again, and the %s box's servers start again with it.",
 		chat.FormatSize(int64(len(args.Content))), path, box))
 }
 

@@ -55,8 +55,8 @@ func TestMatchQueries(t *testing.T) {
 		long.WriteString(strings.Repeat("x", i))
 		long.WriteString(" ")
 	}
-	if terms := strings.Count(MatchAll(long.String()), `" "`) + 1; terms != maxQueryWords {
-		t.Errorf("a 200-word query became %d terms, want it capped at %d", terms, maxQueryWords)
+	if terms := strings.Count(MatchAll(long.String()), `" "`) + 1; terms != 200 {
+		t.Errorf("a 200-word query became %d terms, want every word", terms)
 	}
 }
 
@@ -112,11 +112,26 @@ func TestFirstSentenceKeepsADescriptionsOpeningSentence(t *testing.T) {
 		"  Add a site to watch.  ":           "Add a site to watch.",
 	}
 	for text, want := range cases {
-		if got := FirstSentence(text, 100); got != want {
+		if got := FirstSentence(text); got != want {
 			t.Errorf("FirstSentence(%q) = %q, want %q", text, got, want)
 		}
 	}
-	if got := FirstSentence("a long sentence here", 6); got != "a lon…" {
-		t.Errorf("FirstSentence clipped = %q", got)
+	// A first sentence is never cut, however long.
+	long := strings.Repeat("word ", 100) + "end. More."
+	if got := FirstSentence(long); got != strings.TrimSuffix(long, " More.") {
+		t.Errorf("a long first sentence = %q", got)
+	}
+}
+
+func TestClipAtWordEndsAtAWordWithAnEllipsis(t *testing.T) {
+	text := "Reads the feeds, scores every item against the topics and groups them into stories."
+	if got := ClipAtWord(text, 30); got != "Reads the feeds, scores…" {
+		t.Errorf("ClipAtWord = %q", got)
+	}
+	if got := ClipAtWord(text, 0); got != text {
+		t.Errorf("a limit of 0 changed the text: %q", got)
+	}
+	if got := ClipAtWord(text, len(text)); got != text {
+		t.Errorf("a text that fits changed: %q", got)
 	}
 }

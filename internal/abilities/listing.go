@@ -147,7 +147,7 @@ func (s *Service) describe(ctx context.Context, manifest *Manifest) ([]contract.
 		}
 		tools = append(tools, contract.Tool{
 			Name:        listed.Name,
-			Description: textutil.OneLine(listed.Description, 600),
+			Description: textutil.Flatten(listed.Description),
 			Schema:      schema,
 			Effect:      manifest.Effects.For(listed.Name, fallback),
 		})
@@ -161,7 +161,7 @@ func (s *Service) describe(ctx context.Context, manifest *Manifest) ([]contract.
 				return nil, nil, fmt.Errorf("listing resources: %w", err)
 			}
 			resources = append(resources, contract.Resource{
-				URI: listed.URI, Name: listed.Name, Description: textutil.OneLine(listed.Description, 300), MIMEType: listed.MIMEType,
+				URI: listed.URI, Name: listed.Name, Description: textutil.Flatten(listed.Description), MIMEType: listed.MIMEType,
 			})
 		}
 	}
@@ -181,7 +181,7 @@ func (s *Service) wellNamed(ability string, tools []contract.Tool) []contract.To
 	for _, tool := range tools {
 		if !toolNamePattern.MatchString(tool.Name) {
 			s.logger.Warn("a tool with an unusable name was left out", "ability", ability,
-				"name", textutil.OneLine(s.redact(tool.Name), 80))
+				"name", textutil.Flatten(s.redact(tool.Name)))
 			continue
 		}
 		kept = append(kept, tool)

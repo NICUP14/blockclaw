@@ -1,23 +1,5 @@
 # The system module's settings: the agent's window onto tasks, the
-# audit log, spend and health. Every value here is the default: change
-# one, and Claw uses it from the next use on, without a restart. A key
-# left out, or the whole file, means the default. A file with an unknown
-# key or a bad value is not used: the last good settings stay, and Claw
-# doctor says what is wrong. Numbers must be above zero; durations are
-# written like 30m or 24h.
-
-# How far back system.tasks and system.audit look when the call does not
-# say.
-window: 24h
-
-# Entries they return when the call does not say.
-default: 30
-
-# The most they return, whatever the call asks for.
-most: 200
-
-# Characters of a task's request on its line.
-goal_chars: 100
-
-# Characters of a task's outcome, or a call's reason or error, on its line.
-outcome_chars: 160
+# audit log, spend and health. It has none now: what its tools return is
+# bounded only by what the call asks for and the task's input guard
+# (limits.input_tokens in config.yaml). The file stays, as every module's
+# does, for settings a later version may bring.

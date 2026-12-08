@@ -7,7 +7,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -268,6 +267,20 @@ func TestStatusIsOneMessageThatKeepsBeingEdited(t *testing.T) {
 	}
 	if _, err := f.core.TaskForRef("telegram", string(edits[0].Ref)); err != nil {
 		t.Errorf("the status message is not tied to its task: %v", err)
+	}
+}
+
+// A status line longer than one message of the channel (its own limit)
+// has its first line, the request, shortened, so what the task is doing
+// still shows.
+func TestAStatusLongerThanTheChannelsLimitShortensItsRequest(t *testing.T) {
+	f := newHubFixture(t)
+	task := f.task(t)
+	f.hub.Status(context.Background(), f.chat, task.ID, "On it: "+strings.Repeat("a long request ", 400)+"\nWorking · step 2", true)
+	waitFor(t, func() bool { return len(f.channel.Sent()) == 1 })
+	out := f.channel.Sent()[0]
+	if len([]rune(out.Text)) > 4096 || !strings.HasSuffix(out.Text, "…\nWorking · step 2") || !strings.HasPrefix(out.Text, "On it: a long request") {
+		t.Errorf("status = %d characters: …%q", len([]rune(out.Text)), out.Text[max(0, len(out.Text)-60):])
 	}
 }
 
@@ -871,30 +884,5 @@ func TestAPressThatComesJustBeforeItsOfferIsWrittenStillWorks(t *testing.T) {
 	}
 	if sent := f.channel.Sent(); len(sent) != 0 {
 		t.Errorf("the press was answered as unknown: %+v", sent)
-	}
-}
-
-func TestTheOwnersWordsPickAnOfferedReplyOnlyWhenTheyAreIt(t *testing.T) {
-	replies := []string{"All", "1", "2", "None"}
-	for words, want := range map[string]int{"2": 2, " all ": 0, "NONE": 3, "yes": -1, "2 and 1": -1, "": -1} {
-		if got, ok := Picked(replies, words); got != want || ok != (want >= 0) {
-			t.Errorf("Picked(%q) = %d, %v, want %d", words, got, ok, want)
-		}
-	}
-}
-
-func TestSeveralOfferedNumbersArePickedOnlyWhenTheWordsAreNothingButThem(t *testing.T) {
-	replies := []string{"All", "1", "2", "3", "None"}
-	for words, want := range map[string][]int{
-		"1 and 3": {1, 3}, "1, 3": {1, 3}, "1 3": {1, 3}, "3,1": {1, 3}, "1 & 3": {1, 3}, "1+3": {1, 3},
-		"1, 2, and 3": {1, 2, 3}, "2 AND 3": {2, 3}, "2": {2},
-		"10": nil, "1 and 10": nil, "10 euros": nil, "yes 1": nil, "1 but not today": nil, "1 1": nil, "3, 1, 3": nil,
-		"": nil, ",": nil, "and": nil, "1,": nil, "and 1": nil, "1,,3": nil, "1 and and 3": nil, "01": nil,
-		"1 und 3": nil, "1 y 3": nil, "1. 3": nil, "All and 1": nil, "1 and None": nil, "1and3": nil,
-	} {
-		got, ok := PickedSeveral(replies, words)
-		if ok != (want != nil) || !slices.Equal(got, want) {
-			t.Errorf("PickedSeveral(%q) = %v, %v, want %v", words, got, ok, want)
-		}
 	}
 }

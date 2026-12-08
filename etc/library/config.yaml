@@ -7,37 +7,10 @@
 
 # How documents are kept.
 documents:
-  # The most markdown one document may have, in MiB. Splitting holds the
-  # text in memory; a long specification reaches a few MB.
-  most_mb: 64
-  # The most characters one section holds (at least 500): what
-  # library.read returns at once. A document is split this way when it is
-  # indexed, so a change applies to documents added or changed after it.
-  section_chars: 6000
-  # Characters of a section's title (at least 10). Converters sometimes
-  # turn a whole paragraph into a heading.
-  heading_chars: 120
   # How long a removed document waits to be put back (720h is 30 days).
   removed_kept: 720h
 
 # library.search.
 search:
-  # Sections returned when the call names no limit.
-  default: 5
-  # The most returned, whatever the call asks for.
-  most: 20
-  # Characters of a section a result shows (at least 20).
-  snippet_chars: 200
   # How much more a word in a heading counts than one in the text.
   heading_weight: 4
-
-# library.outline.
-outline:
-  # Headings shown in full; an outline with more shows only its top
-  # levels, and is cut at this many.
-  headings: 200
-  # The heading levels a long outline keeps (at most 6).
-  levels: 2
-
-# Document names quoted when a call names one that is not there.
-names_listed: 20

@@ -295,16 +295,14 @@ The message and the question come first, the details below:
 > Its reason: Both folders are left over from the old build.
 
 "What it does" is the tool's own one-line description; "Its reason" is what the agent wrote beside the calls, its words, not yours or Claw's (left out when it wrote nothing).
-After your yes, the steps of the plan go through without asking again. Claw asks again only when the agent wants something the plan does not list; that question starts "Claw wants to change the plan you approved" and shows the plan you approved before.
+Once your answer approves the plan, its steps go through without asking again. Claw asks again only when the agent wants something the plan does not list; that question starts "Claw wants to change the plan you answered about" and shows the plan you answered about before.
 A few things are asked about on their own, as "Claw wants to: …": a write to protected configuration, a final message to you that carries a secret the check refused, and a call the agent makes again without stating a plan.
 Each call is quoted whole, as the agent wrote it (secrets redacted): when the question is longer than one message of your channel, its whole text comes along as a file, so what you approve is what you could read.
 
-No single yes approves several requests.
-When a question is about several (calls asked about together, or a plan or question of the agent's that lists separate requests), they come numbered, with the replies **All**, one number per request and **None**.
-All approves every one, a number that one alone, None none.
-To approve several, send their numbers in one answer: "1 and 3", "1, 3" or "1 3". Every number counts as **All**.
-Such an answer is nothing but the numbers and spaces, commas, "&", "+" or "and" (in English only): a number that is not one of the requests' ("10"), another word ("yes 1", "10 euros") or a number twice approves nothing.
-A plain yes approves none of them either: Claw asks back once which, with the same replies.
+Answer in your own words, in any language: "yes", "Da", "go ahead", "only the first", "1 and 3", "all but the email" or "no".
+Claw does not match your answer against fixed words: the safety check reads it against each thing the question asked about, and lets through only what your answer approves.
+When a question is about several things (calls asked about together, or a plan or question of the agent's that lists separate requests), they come numbered, with **All**, one number per request and **None** as suggested replies you can press instead of typing.
+Your answer is kept against what the question asked about, so it backs only that, and you are never asked back which you meant.
 
 It waits like any question: without a task slot, up to 24 hours.
 
@@ -315,8 +313,8 @@ Where the channel cannot open chats, the questions come to the home chat headed 
 
 | You reply | The task |
 |---|---|
-| `yes` (`ok`, `sure`, `allow`, `go ahead`), or a 👍 on the question | Makes the blocked calls again and carries out the plan; what the plan lists passes. Anything else is checked afresh |
-| **All**, a number or **None**, under a question about several requests | Carries out what you picked, and only that |
+| `yes`, in any words or language (`ok`, `Sí`, `go ahead`), or a 👍 on the question | Makes the blocked calls again and carries out the plan; what the plan lists passes. Anything else is checked afresh |
+| **All**, a number or **None**, or your own words, under a question about several requests | Carries out what your answer approves, and only that |
 | Anything else ("what are you deleting?", "send it to Ana instead") | Stops what it was doing, answers you first, and changes nothing you have not asked for; what it then does is checked against your words too. Nothing else is asked about in that step |
 | `no` (`stop`, `cancel`), or nothing | Finishes without it and says so |
 
@@ -338,6 +336,8 @@ Each run of a task stops when it reaches one of these, set under `limits:` in `c
 | `task_tokens` | 400000 | Fresh tokens in one run, the task's workers included |
 | `tasks` | 3 | Tasks running at once; the rest queue |
 | `workers` | 5 | Workers running at once, across all tasks |
+| `input_tokens` | 100000 | What one piece of outside text may put into a model's context: a tool's result, a file read, a check's output. A larger one is saved whole to a file and the task reads its beginning, with the file's path |
+| `output_tokens` | 32000 | One answer of the model, thinking included |
 
 A *run* starts when the task starts, when it is reopened by a reply, and when it resumes after a restart.
 Each run starts with fresh limits.
@@ -376,7 +376,7 @@ Three cut-off answers in a row end the task.
 For large research a task starts *workers*: helpers with their own small context, one narrow question each.
 `/status` lists them under their task.
 
-- A worker may use a quarter of its task's token limit, and the task's tokens are shared.
+- A worker shares its task's token limit with the lead and the other workers.
 - It works within its task's time limit and step limit.
 - Stopping a task stops its workers.
 - A worker never posts to you; only its task does. A worker whose action is blocked tells its task, which asks you if it still needs it.
@@ -474,7 +474,7 @@ A task that was posting there follows it to the new one.
 | `/undo` | Takes back what the message you reply to changed ([Undo](#undo)) |
 | `/task` | Under a quick answer: takes back what it changed and starts a full task with your message ([Suggested replies](#suggested-replies)) |
 | `/memory` | Your profile, every memory topic, and what was learned in the last 30 days with its source |
-| `/reminders` | Reminders of the next 30 days and those still open |
+| `/reminders` | Every reminder still to come, and those still open |
 | `/jobs` | Watches and scheduled jobs, with each one's notes |
 | `/jobs run <name>` | Starts a job now, in full, without changing its schedule |
 
@@ -570,7 +570,7 @@ There is no timer; memory works when something happens:
 | A task saved something | Files it into the right topic and section, merging entries that say the same thing |
 | You wrote again in a task after your request | The same question reads your messages for a lasting preference ([How Claw learns you](#how-claw-learns-you)) |
 | A long task's older turns are about to be summarised | Saves what is worth keeping from them, stamped as that task's |
-| Claw is idle (45 quiet minutes) | Files whatever still waits; at most once a week, tidies every topic (duplicates merged, stale entries archived while a newer one of the same topic and section stays) |
+| Claw is idle (quiet for as long as the provider keeps a cached prompt: an hour by default) | Files whatever still waits; at most once a week, tidies every topic (duplicates merged, stale entries archived while a newer one of the same topic and section stays) |
 
 A task that saved nothing, and in which you wrote only your request, costs nothing.
 What waits to be done is kept on disk, in order, so nothing is lost to a restart or to the model being out of reach: it is done once the model answers again.
@@ -604,7 +604,7 @@ It never changes what Claw may do: every action is still checked against your wo
 ### Seeing what is remembered
 
 Send `/memory`.
-It shows the number of entries and topics, your profile, every topic (up to 40) with what it covers, and up to 12 entries learned in the last 30 days, each with its source.
+It shows the number of entries and topics, your profile, every topic with what it covers, and every entry learned in the last 30 days, each with its source.
 
 Or ask: "what do you know about Northwind?"
 The quick pass answers from memory when it can.
@@ -668,7 +668,7 @@ For that, ask for a job ("every weekday at 8, remind me to log my hours"); a job
 
 ### Listing reminders
 
-Send `/reminders`: those of the next 30 days and those said but not done, then how many are later.
+Send `/reminders`: every reminder still to come, and those said but not done.
 Every task also knows the coming week's reminders.
 
 ## Jobs and watches
@@ -812,7 +812,7 @@ Without a note it answers "Say what was wrong: reply to a result with this comma
 
 ### Seeing and closing issues
 
-`/issues` lists up to 15 open ones: number, kind, where, how many times, and a summary.
+`/issues` lists every open one: number, kind, where, how many times, and a summary.
 The digest names the issues seen that day.
 What Claw tells you about itself (an ability failing or working again, a budget warning) is posted in the **Issues** chat.
 

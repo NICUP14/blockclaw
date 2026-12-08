@@ -9,13 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 	"unicode"
 
-	"blockclaw/internal/config"
 	"blockclaw/internal/contract"
 	"blockclaw/internal/guard"
 	"blockclaw/internal/provider"
@@ -67,7 +65,7 @@ func (s *Service) Call(ctx context.Context, fullName string, args json.RawMessag
 		action.Effect = s.guard.DefaultEffect()
 	}
 	// A block the owner is asked about says what the tool does.
-	about := textutil.FirstSentence(hit.Description, 200)
+	about := textutil.FirstSentence(hit.Description)
 	// A call that carries secrets goes through the guard's gate for them,
 	// with where they would go.
 	refs, err := secrets.RefsJSON(args)
@@ -241,23 +239,14 @@ func builtinTimeout(builtin contract.Builtin, tool string, fallback time.Duratio
 	return fallback
 }
 
-// finish trims a result, removes secret values from it and notes where
-// oversized output was saved.
+// finish trims a result (contract.Trimmer) and removes secret values
+// from it.
 func (s *Service) finish(ctx context.Context, result contract.Result) contract.Result {
-	origin := guard.OriginFrom(ctx)
 	redact := func(text string) string { return s.guard.RedactFields(s.redact(text)) }
-	tools := config.KernelSettingsOf(s.settings).Tools
 	trimmer := contract.Trimmer{
-		SpillDir: func() string {
-			if origin.TaskID == 0 {
-				return ""
-			}
-			return filepath.Join(s.layout.TaskDir(origin.TaskID), "results")
-		},
 		// Again after a web page becomes text, which decodes what the
 		// first pass could not recognise.
-		Redact:    redact,
-		ListItems: tools.ListItems, Images: tools.Images,
+		Redact: redact,
 	}
 	// Secrets and credential fields go before anything is trimmed, so a
 	// long result spilled to a file is as clean as the part the model sees.

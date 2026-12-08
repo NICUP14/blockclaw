@@ -6,8 +6,10 @@ it, so it runs in WAL mode and every connection waits for a lock.
 """
 
 import json
+import math
 import sqlite3
 import time
+from datetime import datetime
 from pathlib import Path
 
 from . import config
@@ -139,16 +141,44 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
     return db
 
 
-def notable_new(db: sqlite3.Connection, now: float) -> list:
-    """The new relevant stories: not shown by a digest, not marked seen,
-    scored at least notable and last seen within two days. Each comes with
-    its number of sources, newest story first: a new one is added at the
-    top, a score that moves does not reorder the others, and when a long
-    list is cut at its end, what is lost is the oldest."""
-    return db.execute(
-        "SELECT stories.*, (SELECT COUNT(DISTINCT feed_id) FROM items WHERE story = stories.id) AS sources "
-        "FROM stories WHERE shown = 0 AND seen = 0 AND score >= ? AND last > ? ORDER BY id DESC",
-        (config.settings().notable, now - 2 * 86400)).fetchall()
+def since_time(since: str) -> float:
+    """The moment since names, a date and time with its UTC offset (ISO
+    8601); the beginning of time when it is empty. One without an offset
+    is refused: whose clock it means cannot be told."""
+    if not since:
+        return 0.0
+    try:
+        moment = datetime.fromisoformat(since)
+    except ValueError:
+        raise ValueError(f"since {since!r} is not a date and time; write it like 2026-12-07T10:05:00+02:00") from None
+    if moment.tzinfo is None:
+        raise ValueError(f"since {since!r} has no UTC offset; write it like 2026-12-07T10:05:00+02:00")
+    return moment.timestamp()
+
+
+def as_since(moment: float) -> str:
+    """A moment as check says it, to be given back as since: the next
+    microsecond after it, so the story it was taken from is not listed
+    again."""
+    return datetime.fromtimestamp((math.floor(moment * 1_000_000) + 1) / 1_000_000).astimezone().isoformat()
+
+
+def notable_since(db: sqlite3.Connection, start: float, topic: str | None = None,
+                  least: float | None = None) -> list:
+    """The relevant stories that came, or gained an item, after start: not
+    marked seen, scored at least least (notable when it is not given), of
+    one topic when it is given. A
+    story that becomes relevant only as more sources carry it comes back
+    then, rather than being lost. Each comes with its number of sources,
+    the one changed last first. What a digest has shown makes no
+    difference: whoever checks gets the same."""
+    query = ("SELECT stories.*, (SELECT COUNT(DISTINCT feed_id) FROM items WHERE story = stories.id) AS sources "
+             "FROM stories WHERE seen = 0 AND score >= ? AND last > ?")
+    params: list = [config.settings().notable if least is None else least, start]
+    if topic:
+        query += " AND topic = ?"
+        params.append(topic)
+    return db.execute(query + " ORDER BY last DESC, id DESC", params).fetchall()
 
 
 def get(db: sqlite3.Connection, key: str, default: str = "") -> str:

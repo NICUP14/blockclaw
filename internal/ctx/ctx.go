@@ -37,10 +37,6 @@ import (
 	"blockclaw/internal/store"
 )
 
-// RecallLimit is how many recalled items a task starts with, from each
-// module.
-const RecallLimit = 8
-
 // Builder assembles requests.
 type Builder struct {
 	// PromptPath is the base system prompt, prompts/system.md.
@@ -64,7 +60,7 @@ type Builder struct {
 	Background func(chat string) string
 	// Recall returns what the modules bring up for a text, each module's
 	// under its own heading, best first.
-	Recall func(query string, limit int) []contract.Recalled
+	Recall func(query string) []contract.Recalled
 	// Fresh returns what every task should know that changes over time,
 	// such as the coming reminders. It is written anew for each task.
 	Fresh func(chat string) string
@@ -222,7 +218,7 @@ func (b *Builder) volatileBlock(opening Opening) string {
 	if !opening.Worker {
 		recalled := opening.Recall
 		if recalled == nil && b.Recall != nil {
-			recalled = b.Recall(opening.Goal, RecallLimit)
+			recalled = b.Recall(opening.Goal)
 		}
 		// Each module's items under its own heading: the context names no
 		// module itself.

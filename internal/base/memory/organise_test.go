@@ -442,9 +442,12 @@ func TestAnEntryChangedDuringThePassIsLeftAsItIs(t *testing.T) {
 	}
 }
 
-func TestThePassAfterATaskIsBounded(t *testing.T) {
+// One question of the pass holds what fits the input guard; the rest
+// waits for the next.
+func TestThePassAfterATaskIsBoundedByTheInputGuard(t *testing.T) {
 	p := &planner{plan: func(organiseInput) organisePlan { return organisePlan{} }}
-	f, _ := newOrganising(t, p)
+	f, host := newOrganising(t, p)
+	host.Input = 16000
 	f.ok("", "save", args{"text": "The crane comes on Monday", "topic": "site"})
 	for i := range 400 {
 		f.ok("", "save", args{"text": fmt.Sprintf("delivery %d of gravel came on time with the usual driver and a full load", i)})
@@ -469,11 +472,11 @@ func TestThePassAfterATaskIsBounded(t *testing.T) {
 	for _, topic := range in.Topics {
 		for _, section := range topic.Sections {
 			for _, entry := range section.Entries {
-				shown += len(entry.Text) + 60
+				shown += jsonSize(entry)
 			}
 		}
 	}
-	if shown > Defaults().Organise.ShownChars+200 || len(in.Topics) != 1 || !in.Topics[0].Partial {
+	if shown > host.Input || len(in.Topics) != 1 || !in.Topics[0].Partial {
 		t.Errorf("the question showed %d characters of %d topics, partial %v", shown, len(in.Topics), in.Topics[0].Partial)
 	}
 	// A pass that moved nothing is not asked again and again.
@@ -519,5 +522,22 @@ func TestTheModulesThreadOrganisesWhenATaskEnds(t *testing.T) {
 	// What it could not organise waits, across a restart.
 	if data, _ := os.ReadFile(filepath.Join(host.Dir(), unfiledFile)); string(data) != "unsorted 0" {
 		t.Errorf("waiting = %q", data)
+	}
+}
+
+// A question shows the newest earlier records that fit the input guard as
+// a JSON list, each whole, oldest first.
+func TestNewestThatFitKeepsTheNewestWholeRecordsWithinTheBound(t *testing.T) {
+	items := []string{"oldest", "middle", "newest"}
+	for most, want := range map[int][]string{
+		jsonSize(items):         items,
+		jsonSize(items) - 1:     items[1:],
+		jsonSize(items[2:]):     items[2:],
+		jsonSize(items[2:]) - 1: {},
+	} {
+		got := newestThatFit(items, most)
+		if strings.Join(got, ",") != strings.Join(want, ",") || jsonSize(got) > max(most, len("[]")) {
+			t.Errorf("within %d bytes: %q, want %q", most, got, want)
+		}
 	}
 }

@@ -14,12 +14,9 @@ import (
 )
 
 // One task, read back: what the owner asked, its result, its conversation
-// and where its work folder is now. A long task is read in parts, by lines,
-// as the files tool reads a long file.
-
-// taskLines is how many lines one read returns when the call does not say,
-// as the files tool's read.
-const taskLines = 400
+// and where its work folder is now. A call may ask for some of its lines,
+// as the files tool's read; past the input guard, the task's loop saves
+// the rest to a file.
 
 // outsideMark heads each result a tool returned in the conversation: what
 // the task's tools read stays content read from outside.
@@ -43,7 +40,7 @@ func (s *System) task(args arguments) (contract.Result, error) {
 	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
 	offset, limit := max(args.Offset, 1), args.Limit
 	if limit < 1 {
-		limit = taskLines
+		limit = len(lines)
 	}
 	if offset > len(lines) {
 		return contract.ErrorResult(fmt.Sprintf("task %d reads as only %d lines", task.ID, len(lines))), nil

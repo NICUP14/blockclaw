@@ -241,7 +241,9 @@ type judge struct {
 	// was asked, and words the agent's words beside each call.
 	decide func(origin guard.Origin, action guard.Action) bool
 	// note is the note the classifier adds to every judgement.
-	note  string
+	note string
+	// err, when set, is the classifier failing after it was asked.
+	err   error
 	mu    sync.Mutex
 	asked []string
 	words []string
@@ -256,7 +258,7 @@ func (j *judge) Judge(_ context.Context, origin guard.Origin, action guard.Actio
 		j.words = append(j.words, action.Words)
 		j.mu.Unlock()
 	}
-	return guard.Judgement{Allow: allow, Reason: "the test's classifier said so", Note: j.note}, nil
+	return guard.Judgement{Allow: allow, Reason: "the test's classifier said so", Note: j.note}, j.err
 }
 
 // heard returns the calls the judge was asked about and the agent's words
@@ -286,6 +288,13 @@ func newFixture(t *testing.T) *fixture {
 		judge:     &judge{allow: true},
 	}
 	f.config.Channels = map[string]config.Channel{"telegram": {Token: "t", Settings: map[string]any{"owner_ids": []any{1}}}}
+	// The shipped config.yaml's sizes, which the defaults do not hold.
+	f.config.Models = map[string]config.Model{}
+	for _, models := range f.config.Roles {
+		for _, model := range models {
+			f.config.Models[model] = config.Model{Context: 1_000_000, Output: 128_000}
+		}
+	}
 	for _, dir := range []string{f.layout.Etc, f.layout.State, f.layout.Workspace()} {
 		os.MkdirAll(dir, 0o755)
 	}
@@ -349,9 +358,9 @@ func (f *fixture) build() {
 			}
 			return ""
 		},
-		Compacting: func(_ context.Context, task store.Task, turns string) {
+		Compacting: func(_ context.Context, task store.Task, turns []string) {
 			f.mu.Lock()
-			f.compacted = append(f.compacted, fmt.Sprintf("task %d: %s", task.ID, turns))
+			f.compacted = append(f.compacted, fmt.Sprintf("task %d: %s", task.ID, strings.Join(turns, "\n\n")))
 			f.mu.Unlock()
 		},
 		Spent: func(_ context.Context, purpose, role string, _ provider.Result) {

@@ -20,20 +20,6 @@ stored:
   # The most recent tasks an issue remembers it was seen in.
   tasks: 10
 
-# issues.list, the agent's tool.
-list:
-  # Issues returned when the call names no limit.
-  default: 20
-  # The most returned, whatever the call asks for.
-  most: 100
-
-# /issues in chat.
-chat:
-  # Open issues listed.
-  shown: 15
-  # Characters of each issue's summary.
-  summary_chars: 140
-
 # An issue filed from a result the owner disliked, or the issue command.
 complaint:
   # Characters of the owner's note kept as evidence.

@@ -47,7 +47,7 @@ func TestAskShowsTheInputAsJSONAndDecodesTheAnswer(t *testing.T) {
 	// The instructions, then the rarely changing context, cached; the
 	// question itself is the only new part.
 	if model.roles[0] != "fast" || len(request.System) != 2 || request.System[0].Text != "ANSWER IN JSON" || request.System[0].Cache ||
-		!request.System[1].Cache || request.MaxTokens != defaultAnswerTokens || request.JSONSchema == nil {
+		!request.System[1].Cache || request.MaxTokens != 0 || request.JSONSchema == nil {
 		t.Errorf("request = %+v", request)
 	}
 	if !strings.Contains(request.Messages[0].Text(), `"need": "a PDF"`) {

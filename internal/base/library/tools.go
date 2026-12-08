@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"blockclaw/internal/base/internal/toolcall"
 	"blockclaw/internal/contract"
@@ -63,7 +61,7 @@ const searchSchema = `{
 		"limit": {
 			"type": "integer",
 			"minimum": 1,
-			"description": "Maximum number of sections to return; without it, a few, and never more than a set most."
+			"description": "Maximum number of sections to return, best first; without it, every match."
 		}
 	},
 	"required": ["query"],
@@ -131,19 +129,19 @@ func (l *Library) Tools() []contract.Tool {
 		},
 		{
 			Name:        "outline",
-			Description: "Show a document's headings as an indented list with section numbers, to find a chapter. Very long outlines show only the top two heading levels.",
+			Description: "Show a document's headings as an indented list with section numbers, to find a chapter.",
 			Schema:      json.RawMessage(outlineSchema),
 			Effect:      guard.Read,
 		},
 		{
 			Name:        "search",
-			Description: "Keyword search over the sections of all documents, or of one. Returns for each match the section id, its heading path and a short excerpt. Sections with all the words come first; if there are none, sections with some of them.",
+			Description: "Keyword search over the sections of all documents, or of one. Returns for each match the section id, its heading path and its text. Sections with all the words come first; if there are none, sections with some of them.",
 			Schema:      json.RawMessage(searchSchema),
 			Effect:      guard.Read,
 		},
 		{
 			Name:        "read",
-			Description: "Read the full text of one section, a few thousand characters at most. Sections are numbered in document order, so the next number continues the text.",
+			Description: "Read the full text of one section: everything under its heading. Sections are numbered in document order, so the next number continues the text.",
 			Schema:      json.RawMessage(readSchema),
 			Effect:      guard.Read,
 		},
@@ -240,12 +238,7 @@ func (l *Library) knownDocument(name string) (document, error) {
 	if len(names) == 0 {
 		return document{}, toolcall.Problemf("there is no document %q: the library is empty", name)
 	}
-	more := ""
-	if listed := l.limits().NamesListed; len(names) > listed {
-		more = fmt.Sprintf(" and %d more", len(names)-listed)
-		names = names[:listed]
-	}
-	return document{}, toolcall.Problemf("there is no document %q. Documents: %s%s", name, strings.Join(names, ", "), more)
+	return document{}, toolcall.Problemf("there is no document %q. Documents: %s", name, strings.Join(names, ", "))
 }
 
 // toolList lists the documents.
@@ -308,24 +301,11 @@ func (l *Library) toolOutline(raw json.RawMessage) (string, error) {
 	if err := rows.Err(); err != nil {
 		return "", err
 	}
-	outline := l.limits().Outline
-	return formatOutline(doc, entries, outline.Headings, outline.Levels), nil
+	return formatOutline(doc, entries), nil
 }
 
-// formatOutline renders the headings as an indented list. An outline too
-// long to be useful in a context (more than most headings) is reduced to
-// its top levels, and whatever is still too long is cut: search reaches
-// the rest.
-func formatOutline(doc document, entries []outlineEntry, most, levels int) string {
-	var notes []string
-	if len(entries) > most {
-		notes = append(notes, fmt.Sprintf("The outline has %d headings; only the top %s are shown. Use search to reach the sections below them.", len(entries), toolcall.Plural(levels, "heading level")))
-		entries = topLevels(entries, levels)
-	}
-	if hidden := len(entries) - most; hidden > 0 {
-		notes = append(notes, fmt.Sprintf("%d more headings are not shown. Use search to reach them.", hidden))
-		entries = entries[:most]
-	}
+// formatOutline renders every heading as an indented list.
+func formatOutline(doc document, entries []outlineEntry) string {
 
 	var out strings.Builder
 	fmt.Fprintf(&out, "%s: %s, %d characters. Read one with section \"%s#N\".\n", doc.Name, toolcall.Plural(doc.Sections, "section"), doc.Chars, doc.Name)
@@ -338,34 +318,7 @@ func formatOutline(doc document, entries []outlineEntry, most, levels int) strin
 		}
 		fmt.Fprintf(&out, "%s#%d %s\n", indent, e.Ordinal, e.Heading)
 	}
-	for _, note := range notes {
-		out.WriteString(note + "\n")
-	}
 	return strings.TrimRight(out.String(), "\n")
-}
-
-// topLevels keeps the entries of the first count heading levels the
-// document uses. Those need not be levels 1 and 2: many converted documents
-// start at "##". Text under no heading is kept as well.
-func topLevels(entries []outlineEntry, count int) []outlineEntry {
-	var used [7]bool
-	for _, e := range entries {
-		used[e.Level] = true
-	}
-	deepest := 0
-	for level := 1; level <= 6 && count > 0; level++ {
-		if used[level] {
-			deepest = level
-			count--
-		}
-	}
-	var kept []outlineEntry
-	for _, e := range entries {
-		if e.Level <= deepest {
-			kept = append(kept, e)
-		}
-	}
-	return kept
 }
 
 func shallowestLevel(entries []outlineEntry) int {
@@ -392,12 +345,8 @@ func (l *Library) toolSearch(raw json.RawMessage) (string, error) {
 			return "", err
 		}
 	}
-	limits := l.limits().Search
-	switch {
-	case args.Limit <= 0:
-		args.Limit = limits.Default
-	case args.Limit > limits.Most:
-		args.Limit = limits.Most
+	if args.Limit <= 0 {
+		args.Limit = -1 // every match: SQLite reads a negative LIMIT as none
 	}
 
 	hits, err := l.search(args.Query, args.Document, args.Limit)
@@ -409,12 +358,11 @@ func (l *Library) toolSearch(raw json.RawMessage) (string, error) {
 		if args.Document != "" {
 			where = args.Document
 		}
-		return "", toolcall.Problemf("no section of %s matches %q", where, textutil.Clip(textutil.Flatten(args.Query), 80))
+		return "", toolcall.Problemf("no section of %s matches %q", where, textutil.Flatten(args.Query))
 	}
-	words := textutil.Words(textutil.Fold(args.Query))
 	var out strings.Builder
 	for _, hit := range hits {
-		fmt.Fprintf(&out, "%s — %s\n  %s\n", sectionID(hit.Document, hit.Ordinal), hit.Label(), excerpt(hit.Body, words, l.limits().Search.SnippetChars))
+		fmt.Fprintf(&out, "%s — %s\n%s\n\n", sectionID(hit.Document, hit.Ordinal), hit.Label(), hit.Body)
 	}
 	return strings.TrimRight(out.String(), "\n"), nil
 }
@@ -464,41 +412,6 @@ func (l *Library) matching(ftsQuery, document string, limit int) ([]hit, error) 
 		hits = append(hits, h)
 	}
 	return hits, rows.Err()
-}
-
-// excerpt returns about chars characters of a section on one line,
-// placed around the first query word found in it. words must be folded
-// (see textutil.Fold). When the match is only in the heading path, the
-// excerpt is the start of the section.
-func excerpt(body string, words []string, chars int) string {
-	// Fold keeps positions, so a match found in the folded text is at the
-	// same character of the original.
-	folded := textutil.Fold(body)
-	first := -1
-	for _, word := range words {
-		if at := strings.Index(folded, word); at >= 0 && (first < 0 || at < first) {
-			first = at
-		}
-	}
-	runes := []rune(body)
-	start := 0
-	if first > 0 {
-		lead := chars / 4
-		start = max(0, utf8.RuneCountInString(folded[:first])-lead)
-		// Start at a word where one is near, but never past the match.
-		for skipped := 0; start > 0 && skipped < lead-1 && !unicode.IsSpace(runes[start-1]); skipped++ {
-			start++
-		}
-	}
-	end := min(len(runes), start+chars)
-	text := textutil.Flatten(string(runes[start:end]))
-	if start > 0 {
-		text = "…" + text
-	}
-	if end < len(runes) {
-		text += "…"
-	}
-	return text
 }
 
 // sectionID builds the id the model uses to name a section. It is the

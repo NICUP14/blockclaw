@@ -27,22 +27,15 @@ owner:
   preferences_chars: 2000
   # The topics that come up most, named (0 names none).
   topics: 6
-  # The most entries one task teaches about the owner.
-  learned_entries: 4
-  # The owner's messages kept in the log of when they write.
+  # The owner's messages kept in the log of when they write, so the file
+  # does not grow with every message. Learning about the owner is shown
+  # the newest that fit the input guard, each whole.
   messages_kept: 120
-  # How many of them the model is shown (at most messages_kept).
-  messages_shown: 40
-  # Characters of one message as the model is shown it.
-  message_chars: 600
 
-# memory.search, and the recall at the start of a task.
+# How memory ranks what it finds, for memory.search and the recall at
+# the start of a task. A search returns every match unless the call names
+# a limit.
 search:
-  # Entries returned when the call names no limit; also how many topics
-  # are recalled.
-  default: 8
-  # The most returned, whatever the call asks for.
-  most: 30
   # Rows read to rank topics for a recall.
   ranked_rows: 500
   # How well, against the best (0 to 1), a topic holding only some of the
@@ -60,14 +53,6 @@ tools:
   # The most entries one forget may delete; a request that matches more is
   # too vague to be carried out safely.
   forget_most: 5
-  # Entries listed when a forget is too vague.
-  forget_shown: 15
-  # Characters memory.read returns, so a long topic cannot flood the
-  # context.
-  read_chars: 8000
-  # Characters of the topic names quoted when a call names one that is
-  # not there.
-  topics_listed_chars: 600
 
 # Topic files.
 topics:
@@ -82,31 +67,15 @@ topics:
 # What is filed from a task's turns before they are summarised away, and
 # from the owner's feedback.
 keep:
-  # The shortest stretch of turns, in characters, worth a question.
+  # The shortest stretch of turns, in characters, worth a question. The
+  # owner's feedback is kept whole, every piece; a new one is shown with
+  # the newest earlier ones of its kind that fit the input guard.
   least_chars: 400
-  # The most entries one stretch of turns adds.
-  entries: 8
-  # Characters of the index of topics the question shows.
-  index_chars: 4000
-  # Earlier feedback of the same kind shown with the new one (0 shows
-  # none; at most feedback_kept).
-  feedback_shown: 5
-  # Feedback kept for that.
-  feedback_kept: 30
-  # Characters of the owner's note kept with a piece of feedback.
-  note_chars: 1500
-  # Characters of the task's request kept with it.
-  goal_chars: 300
 
 # The pass that files what was saved into topics and sections.
 organise:
-  # Characters of entries one question shows; what does not fit waits for
-  # a later pass.
-  shown_chars: 16000
-  # Characters of the index of other topics it shows.
-  index_chars: 6000
-  # The answer's room, in tokens: a plan that names every entry.
-  answer_tokens: 8000
+  # One question holds what fits the input guard (limits.input_tokens
+  # in config.yaml); what does not waits for the next.
   # Questions the pass after a task may ask; what did not fit waits.
   after_task: 1
   # Questions a pass over every topic may ask: the tidy, and the pass
@@ -118,9 +87,5 @@ organise:
 
 # /memory in chat.
 overview:
-  # The newest entries shown.
-  recent: 12
-  # The topics listed by name.
-  topics: 40
   # How far back "learned lately" looks, in days.
   recent_days: 30

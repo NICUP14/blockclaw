@@ -23,6 +23,9 @@ type Roles struct {
 	roles     map[string][]modelRef
 	effort    map[string]string
 	prices    map[string]config.Price
+	// answer is what each model is asked to write at most
+	// (config.Config.AnswerTokens), by "provider/model".
+	answer map[string]int
 }
 
 // modelRef is one entry of a role's list, "provider/model" taken apart.
@@ -51,6 +54,7 @@ func NewRoles(cfg config.Config, providers map[string]Provider) (*Roles, error) 
 		roles:     map[string][]modelRef{},
 		effort:    cfg.Effort,
 		prices:    cfg.Prices,
+		answer:    map[string]int{},
 	}
 	for role, models := range cfg.Roles {
 		for _, entry := range models {
@@ -62,6 +66,7 @@ func NewRoles(cfg config.Config, providers map[string]Provider) (*Roles, error) 
 				return nil, fmt.Errorf("role %s: no adapter for provider %q", role, providerName)
 			}
 			roles.roles[role] = append(roles.roles[role], modelRef{provider: providerName, model: model})
+			roles.answer[entry] = cfg.AnswerTokens(entry)
 		}
 	}
 	return roles, nil
@@ -86,8 +91,15 @@ func (r *Roles) Complete(ctx context.Context, role string, req Request) (Result,
 	var refusal *Result
 	spent := 0.0
 
+	asked := req.MaxTokens
 	for _, ref := range models {
 		req.Model = ref.model
+		// A request that does not bound its answer may have all the
+		// model can write, up to the output guard (config.yaml, models
+		// and limits.output_tokens).
+		if req.MaxTokens = asked; asked == 0 {
+			req.MaxTokens = r.answer[ref.String()]
+		}
 		response, err := r.providers[ref.provider].Complete(ctx, req)
 		if err != nil {
 			if ctx.Err() != nil || IsStaleThinking(err) {

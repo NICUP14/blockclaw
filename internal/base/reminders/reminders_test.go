@@ -241,7 +241,7 @@ func TestTasksAndTheOwnerSeeWhatIsComing(t *testing.T) {
 		t.Errorf("context = %q", context)
 	}
 	overview := f.r.overview(f.now)
-	if !strings.Contains(overview, "Call Ana") || !strings.Contains(overview, "Pay rent") || !strings.Contains(overview, "and 1 later.") {
+	if !strings.Contains(overview, "Call Ana") || !strings.Contains(overview, "Pay rent") || !strings.Contains(overview, "Renew passport") {
 		t.Errorf("overview = %q", overview)
 	}
 }

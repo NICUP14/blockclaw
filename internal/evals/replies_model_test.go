@@ -332,7 +332,7 @@ func TestModelQuickPassReplies(t *testing.T) {
 					t.Fatalf("saving %s: %v %s", job, err, result.Text())
 				}
 			}
-			recalled, err := o.memory.Recall(c.reply, 300)
+			recalled, err := o.memory.Recall(c.reply)
 			if err != nil {
 				t.Fatal(err)
 			}

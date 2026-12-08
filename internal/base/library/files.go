@@ -100,7 +100,7 @@ func (l *Library) gather(root *os.Root, path, markdownPath string) ([]incoming, 
 			return arriving, err
 		}
 		rendering.name = original.name + sidecarExt
-		return append(arriving, rendering), checkMarkdown(rendering, l.limits().mostBytes())
+		return append(arriving, rendering), checkMarkdown(rendering)
 	case !isRegularFile(root, original.name+sidecarExt):
 		return arriving, toolcall.Problemf("%s is not a text file, so its markdown rendering is needed: convert it with the installed conversion tools and pass that file as markdown", original.name)
 	}
@@ -209,15 +209,12 @@ func (l *Library) checkOwnMarkdown(original incoming, markdownPath string) error
 			return toolcall.Problemf("%s is a text file and serves as its own markdown: leave markdown out", original.name)
 		}
 	}
-	return checkMarkdown(original, l.limits().mostBytes())
+	return checkMarkdown(original)
 }
 
 // checkMarkdown makes sure a file can be indexed: a PDF passed as its own
 // "markdown" must be refused, not turned into thousands of garbage sections.
-func checkMarkdown(in incoming, most int64) error {
-	if in.info.Size() > most {
-		return toolcall.Problemf("%s is %d MB of text, more than the %d MB the library indexes as one document: split it", in.name, in.info.Size()>>20, most>>20)
-	}
+func checkMarkdown(in incoming) error {
 	data, err := io.ReadAll(in.file)
 	if err != nil {
 		return err

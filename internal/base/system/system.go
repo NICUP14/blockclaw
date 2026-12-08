@@ -67,8 +67,6 @@ func New(opts Options) *System {
 	return &System{Options: opts, config: settings.Open(opts.Settings, Defaults(), opts.Logger)}
 }
 
-var errDefaultAboveMost = errors.New("default is more than most")
-
 // Name implements contract.Builtin.
 func (s *System) Name() string { return "system" }
 
@@ -77,8 +75,8 @@ func (s *System) Description() string {
 	return "Read the kernel's own state: tasks, audit log, spend, abilities and health"
 }
 
-const windowProperties = `"since_hours":{"type":"number","minimum":0,"description":"How far back to look, in hours; defaults to a day"},` +
-	`"limit":{"type":"integer","minimum":1,"description":"The most entries to return; without it, a default number, and never more than a set most"}`
+const windowProperties = `"since_hours":{"type":"number","minimum":0,"description":"How far back to look, in hours; without it, everything"},` +
+	`"limit":{"type":"integer","minimum":1,"description":"The most entries to return, newest first; without it, all"}`
 
 // Tools implements contract.Builtin.
 func (s *System) Tools() []contract.Tool {
@@ -133,19 +131,13 @@ type arguments struct {
 	User       string   `json:"user"`
 }
 
-func (a arguments) since(now time.Time, limits Settings) time.Time {
-	window := limits.Window
-	if a.SinceHours != nil {
-		window = time.Duration(*a.SinceHours * float64(time.Hour))
+// since is when the period the call names starts; without one, every
+// entry counts.
+func (a arguments) since(now time.Time) time.Time {
+	if a.SinceHours == nil {
+		return time.Time{}
 	}
-	return now.Add(-window)
-}
-
-func (a arguments) limit(limits Settings) int {
-	if a.Limit > 0 {
-		return min(a.Limit, limits.Most)
-	}
-	return limits.Default
+	return now.Add(-time.Duration(*a.SinceHours * float64(time.Hour)))
 }
 
 // Call implements contract.Builtin.
@@ -182,9 +174,7 @@ func (s *System) Call(ctx context.Context, tool string, raw json.RawMessage) (co
 }
 
 func (s *System) tasks(args arguments) (contract.Result, error) {
-	limits := s.limits()
-	since := args.since(s.Now(), limits)
-	tasks, err := s.Core.TasksSince(since, args.limit(limits))
+	tasks, err := s.Core.TasksSince(args.since(s.Now()), args.Limit)
 	if err != nil {
 		return contract.Result{}, err
 	}
@@ -206,9 +196,9 @@ func (s *System) tasks(args arguments) (contract.Result, error) {
 			kind = task.Module + " " + task.Label // such as "jobs morning-mail"
 		}
 		fmt.Fprintf(&out, "- #%d [%s] %s in %s, %s, %d steps, $%.2f: %s", task.ID, task.Status, kind, name,
-			task.Created.Format("Jan 2 15:04"), task.Steps, task.CostUSD, textutil.OneLine(task.Goal, limits.GoalChars))
+			task.Created.Format("Jan 2 15:04"), task.Steps, task.CostUSD, textutil.Flatten(task.Goal))
 		if outcome := textutil.Or(task.Summary, task.Result); outcome != "" {
-			out.WriteString(" → " + textutil.OneLine(outcome, limits.OutcomeChars))
+			out.WriteString(" → " + textutil.Flatten(outcome))
 		}
 		out.WriteString("\n")
 	}
@@ -216,9 +206,8 @@ func (s *System) tasks(args arguments) (contract.Result, error) {
 }
 
 func (s *System) audit(args arguments) (contract.Result, error) {
-	limits := s.limits()
 	calls, err := s.Audit.Calls(store.CallFilter{
-		Since: args.since(s.Now(), limits), TaskID: args.Task, Verdict: args.Verdict, Tool: args.Tool, Limit: args.limit(limits),
+		Since: args.since(s.Now()), TaskID: args.Task, Verdict: args.Verdict, Tool: args.Tool, Limit: args.Limit,
 	})
 	if err != nil {
 		return contract.Result{}, err
@@ -231,9 +220,9 @@ func (s *System) audit(args arguments) (contract.Result, error) {
 		outcome := "ok"
 		switch {
 		case call.Verdict == store.VerdictBlock:
-			outcome = "BLOCKED by " + call.DecidedBy + ": " + textutil.OneLine(call.Reason, limits.OutcomeChars)
+			outcome = "BLOCKED by " + call.DecidedBy + ": " + textutil.Flatten(call.Reason)
 		case !call.OK:
-			outcome = "failed: " + textutil.OneLine(call.Error, limits.OutcomeChars)
+			outcome = "failed: " + textutil.Flatten(call.Error)
 		}
 		fmt.Fprintf(&out, "- %s task %d", call.Time.Format("Jan 2 15:04"), call.TaskID)
 		if call.WorkerID != 0 {

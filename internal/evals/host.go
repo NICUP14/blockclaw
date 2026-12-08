@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"blockclaw/internal/config"
 	"blockclaw/internal/contract"
 	"blockclaw/internal/guard"
 	"blockclaw/internal/provider"
@@ -57,6 +58,9 @@ func (h *Host) Home() string              { return h.folder("home", 0o755) }
 func (h *Host) Logger() *slog.Logger      { return slog.New(slog.DiscardHandler) }
 func (h *Host) Redact(text string) string { return text }
 func (h *Host) Roles() []string           { return h.model.RoleNames }
+func (h *Host) InputBytes() int {
+	return provider.TextBytes(config.Default().Limits.InputTokens)
+}
 func (h *Host) Prompt(name string) string { return h.model.ModulePrompt(h.module, name) }
 func (h *Host) Problem(contract.Problem)  {}
 

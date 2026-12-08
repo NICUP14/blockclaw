@@ -3,6 +3,7 @@ package guard
 import (
 	"context"
 	"slices"
+	"strings"
 )
 
 // Origin says on whose behalf an action is taken. The loop attaches it to
@@ -55,8 +56,25 @@ func (o *Origin) AddMessage(text, answers string) {
 	o.Intent = append(o.Intent, text)
 }
 
-// Approval is the owner's yes to something Claw asked them: what they
-// were shown, their reply, and the calls it covers.
+// OwnerWrote begins the line of the owner's own words in a message that
+// came with context lines, such as the replies Claw suggested under the
+// message it answers: the lines before it are Claw's, each on one line,
+// and only what follows it is the owner's.
+const OwnerWrote = "The owner wrote: "
+
+// OwnersPart is what of a message the owner wrote: what follows the first
+// line that begins OwnerWrote, or the whole text when it came without
+// context. Only that part can back an allow.
+func OwnersPart(text string) string {
+	if _, words, found := strings.Cut(text, "\n"+OwnerWrote); found {
+		return words
+	}
+	return text
+}
+
+// Approval is the owner's answer to something Claw asked them: what they
+// were asked, their reply as one of their messages is written (with the
+// replies Claw suggested, when it did), and the calls it may cover.
 type Approval struct {
 	Asked  string
 	Reply  string

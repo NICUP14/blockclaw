@@ -44,14 +44,11 @@ type Question struct {
 	// the others by name: list them in the order it should think them
 	// through (orderedSchema).
 	Schema map[string]any
-	// MaxTokens bounds the answer; zero means 2000.
+	// MaxTokens bounds the answer; zero means all the model can write.
 	MaxTokens int
 	// Book is told what the call cost, once the model has answered.
 	Book func(Result)
 }
-
-// defaultAnswerTokens leaves room for brief thinking plus a short answer.
-const defaultAnswerTokens = 2000
 
 // ErrNoModel is returned when there is no model to ask.
 var ErrNoModel = errors.New("no model is configured")
@@ -83,15 +80,10 @@ func Ask(ctx context.Context, model RoleModel, question Question, answer any) er
 			return fmt.Errorf("writing the answer's schema: %w", err)
 		}
 	}
-	maxTokens := question.MaxTokens
-	if maxTokens == 0 {
-		maxTokens = defaultAnswerTokens
-	}
-
 	result, err := model.Complete(ctx, question.Role, Request{
 		System:     system,
 		Messages:   []Message{UserText(input)},
-		MaxTokens:  maxTokens,
+		MaxTokens:  question.MaxTokens,
 		JSONSchema: schema,
 	})
 	if err != nil {

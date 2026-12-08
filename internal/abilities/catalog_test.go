@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"blockclaw/internal/contract"
 	"blockclaw/internal/guard"
@@ -63,6 +64,42 @@ func TestABoxsCatalogListsItsDescriptionSkillsAbilitiesAndTools(t *testing.T) {
 	overview := h.service.Overview()
 	if !strings.Contains(overview, "- research: Research a question") || strings.Contains(overview, "doc-guide") {
 		t.Errorf("the overview = %q, want the general skill alone", overview)
+	}
+}
+
+// A catalog shows each description up to catalog.description_chars of
+// the kernel's settings (300), cut at a word: a skill's, an ability's and
+// an MCP tool's alike.
+func TestACatalogCutsEachDescriptionAtTheSettingsLength(t *testing.T) {
+	h := newHarness(t, nil)
+	long := strings.TrimSpace(strings.Repeat("Converts documents between formats. ", 20))
+	write(h.t, filepath.Join(h.layout.EtcBoxes(), "doc", BoxFile),
+		"type: container\nimage: images:debian/13\ndescription: Build and convert documents\nskills: [doc-guide]\n")
+	write(h.t, filepath.Join(h.layout.EtcBoxes(), "doc", "doc.yaml"),
+		"name: doc\ndescription: "+long+"\ntransport: {kind: cli, commands: [pdfcraft-cli]}\neffects: {default: local}\n")
+	write(h.t, filepath.Join(h.layout.EtcSkills(), "doc-guide", SkillFile), skillMD("doc-guide", long))
+	h.instances.existing["doc"], h.instances.built["doc"] = true, true
+	h.instances.run = func(string, ExecRequest) ExecOutput { return ExecOutput{Stdout: []byte(long)} }
+	h.sync()
+
+	catalog, err := h.service.Catalog("doc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut := 0
+	for _, line := range strings.Split(catalog, "\n") {
+		if !strings.Contains(line, "Converts documents") {
+			continue
+		}
+		description := line[strings.LastIndex(line, "}: ")+1:]
+		description = description[strings.Index(description, ": ")+2:]
+		if utf8.RuneCountInString(description) > 300 || !strings.HasSuffix(description, "Converts…") {
+			t.Errorf("a description came %d characters, not cut at a word: %q", utf8.RuneCountInString(description), line)
+		}
+		cut++
+	}
+	if cut != 3 {
+		t.Errorf("%d descriptions were cut, want the skill's, the ability's and the tool's:\n%s", cut, catalog)
 	}
 }
 

@@ -258,19 +258,18 @@ func (m *Memory) ownerToLearn(task contract.TaskEnd) (*ownerInput, []seen) {
 			earlier = append(earlier, ownerLine{At: m.localTime(s.At), Answers: s.Answers, AnsweredAfter: s.After})
 		}
 	}
-	limits := m.limits().Owner
-	input := &ownerInput{Earlier: earlier[max(0, len(earlier)-limits.MessagesShown):]}
+	input := &ownerInput{Earlier: newestThatFit(earlier, m.host.InputBytes())}
 	learn := false
 	for i, message := range task.Messages {
 		key := activityKey(task.ID, message)
-		line := ownerLine{Text: textutil.Clip(message.Text, limits.MessageChars), At: m.localTime(message.At),
-			Answers: textutil.Clip(textutil.Flatten(message.Answers), limits.MessageChars), New: !known[key]}
+		line := ownerLine{Text: message.Text, At: m.localTime(message.At),
+			Answers: textutil.Flatten(message.Answers), New: !known[key]}
 		if !message.Asked.IsZero() && message.At.After(message.Asked) {
 			line.AnsweredAfter = message.At.Sub(message.Asked).Round(time.Minute).String()
 		}
 		if line.New {
 			learn = learn || i > 0
-			log = append(log, seen{Task: task.ID, At: message.At, Key: key, Answers: textutil.Clip(line.Answers, 100),
+			log = append(log, seen{Task: task.ID, At: message.At, Key: key, Answers: line.Answers,
 				After: line.AnsweredAfter})
 			known[key] = true
 		}
@@ -321,7 +320,7 @@ func (m *Memory) saveLearned(learned []learnedEntry, words []string) {
 		}
 		lessons = append(lessons, lesson{Text: entry.Text, Kind: KindPreference, Section: section, Said: entry.Said, Quote: entry.Quote})
 	}
-	saved := m.rememberAll(from{words: words}, lessons, m.limits().Owner.LearnedEntries)
+	saved := m.rememberAll(from{words: words}, lessons, 0)
 	if saved == 0 {
 		return
 	}
