@@ -28,6 +28,11 @@ check:
 # end is never heard (a run the owner stopped ends without one).
 running_for: 2h
 
+# The model role the runs of a job that names none use (and of one
+# naming a role config.yaml does not have): a job that needs judgement,
+# research or writing of substance names default.
+role: fast
+
 # Whether the jobs' reports make your phone buzz. A report its job marks
 # urgent always does.
 notify:

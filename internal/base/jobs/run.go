@@ -188,14 +188,18 @@ func (j *Jobs) runNow(ctx context.Context, name, list string, also asked) (strin
 	return fmt.Sprintf("Started a run of %s now; it reports in the chat %s. Its schedule is unchanged.", name, j.reportChat(job)), true
 }
 
-// role is the model role a job's runs use. A job file naming a role that
-// config.yaml does not have (written for another setup, or the role was
-// removed since) runs on default rather than not at all; Health names it.
+// role is the model role a job's runs use: the one it names, else the
+// jobs' settings' role (fast), as a message goes to a task on fast unless
+// it is hard. A job file naming a role that config.yaml does not have
+// (written for another setup, or the role was removed since) runs on the
+// settings' role rather than not at all; Health names it.
 func (j *Jobs) role(job Job) string {
-	if job.Role == "" || slices.Contains(j.host.Roles(), job.Role) {
-		return job.Role
+	for _, role := range []string{job.Role, j.limits().Role} {
+		if role != "" && slices.Contains(j.host.Roles(), role) {
+			return role
+		}
 	}
-	return ""
+	return "" // neither is configured: the task's own default; Health says so
 }
 
 // reportChat is where the job's own reports go, those its check settled
@@ -284,17 +288,11 @@ func (j *Jobs) end(name string) bool {
 }
 
 // judgedOn is what a job's calls are judged against, in its check and
-// its runs alike: what the owner asked for, the request that made the
-// job, or the prompt of the owner's own job. Never its goal, which may
-// hold words the owner did not write (a job the agent wrote, its
-// notebook, what its check read, the agent's wording of what the owner
-// asked).
-func judgedOn(job Job) []string {
-	if len(job.Intent) == 0 && job.protected {
-		return []string{job.Prompt}
-	}
-	return slices.Clone(job.Intent)
-}
+// its runs alike: its prompt, the owner's own or one the classifier let
+// the agent save on the owner's words (jobs.save is judged like any
+// call, prompt and all). Never its goal, which also holds its notebook
+// and what its check read.
+func judgedOn(job Job) []string { return []string{job.Prompt} }
 
 // runCheck runs a job's check and returns its output. Each call is made as
 // a run of the job: limited to reading, and judged against what the

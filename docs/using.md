@@ -391,8 +391,8 @@ The roles and their models are set in `roles:` of `config.yaml`; each lists fall
 
 | Role | Used by |
 |---|---|
-| `fast` (`assist.role`) | The quick pass, result checks, the classifier, picking tools, a watch's judgement, organising memory; tasks from chat the quick pass judges simple; jobs whose file says `role: fast` |
-| `default` | Every other task from chat, and jobs that name no role |
+| `fast` (`assist.role`) | The quick pass, result checks, the classifier, picking tools, a watch's judgement, organising memory; tasks from chat the quick pass judges simple; jobs that name no role (the jobs' settings' `role`) or say `role: fast` |
+| `default` | Every other task from chat, and jobs whose file says `role: default` |
 | `worker_role` (`default` as shipped) | Workers, unless their task names another role |
 | `smart` | Workers a task gives a hard part to, and jobs whose file says `role: smart` |
 
@@ -694,7 +694,7 @@ The quick pass sets up a watch by itself when you are clearly waiting for someth
 To change or delete a job the agent made, ask: "stop the watch on the Northwind offer".
 To run a job now, without waiting for its time, send `/jobs run <name>` or ask in words; its schedule stays as it is.
 To find out why a job posted nothing, ask: "why did the Northwind watch say nothing today?". Claw lists the job's runs: when each ran and how it went (the check's output unchanged, a change not worth telling and why, what it told you, the task it started, a broken check).
-Asked in words, the run can do something more for you: "run the digest job now and correct its notebook, it keeps listing done tasks". The run is told what you ask, and is judged against the job's own words and your message. This works for every job, yours in `/etc/claw/jobs` too; a job's notebook stays its own, read and written only by its runs.
+Asked in words, the run can do something more for you: "run the digest job now and correct its notebook, it keeps listing done tasks". The run is told what you ask, and is judged against the job's prompt and your message. This works for every job, yours in `/etc/claw/jobs` too; a job's notebook stays its own, read and written only by its runs.
 Every change can be undone.
 
 ### The built-in jobs

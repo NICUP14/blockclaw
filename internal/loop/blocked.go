@@ -2,13 +2,14 @@
 // The classifier is a quick check and can be wrong, so the agent may try
 // once more, with the call fixed or with its words saying what the check
 // missed; or it states its plan, Claw asks the owner once about the
-// plan, and the owner's reply decides: a yes approves the plan, so the
-// actions that carry it out go through; anything outside it is asked
-// about again. A block after the retry goes on to the owner.
+// plan, and the owner's reply decides: the classifier reads it, and the
+// actions that carry out what it approves go through; anything outside
+// the plan is asked about again. A block after the retry goes on to the
+// owner.
 //
 // Each question goes through ownerAnswers (ask.go), which waits for the
-// answer, sorts it and records what it approved; no single yes approves
-// several requests.
+// answer and records it against each thing asked about; it never reads
+// the answer for a yes or a no.
 //
 // What the model reads in each case is a fact: what was blocked, what
 // the owner answered, what was not done. How to go on is said once, in
@@ -168,14 +169,15 @@ func (p *planAnswer) after(contract.Blocked) contract.Result {
 // blocked and wait for it: one question, the plan's first sentence and
 // the question first, the steps and the calls below. The answer, whatever
 // it says, is recorded against the plan, covering the tools of the calls
-// blocked under it, and against each blocked call quoted, covering it
-// alone: the classifier reads how far it approves each, and may allow the
-// actions that carry out what it approves, item by item as listed.
+// blocked under it and those the plan names (guard.Approval.CoversCall),
+// and against each blocked call quoted, covering it alone: the classifier
+// reads how far it approves each, and may allow the actions that carry
+// out what it approves, item by item as listed.
 //
 // A plan of several separate requests lists them numbered and suggests
 // All, a number for each and None: the answer is also recorded against
-// each request, which covers the same tools, and the blocked calls are
-// judged against them like any call.
+// each request, which covers the same tools and those it names, and the
+// blocked calls are judged against them like any call.
 func (a *agent) askPlan(ctx context.Context, text string, requests []string) contract.Result {
 	e := a.state.engine
 	if len(a.waiting) == 0 {
@@ -510,7 +512,7 @@ func (e *Engine) agentsReason(reason string) string {
 }
 
 // blockedTools are the tools of the blocked calls a plan was asked about:
-// what its approval covers.
+// what its approval covers, besides the tools the plan names.
 func blockedTools(blocks []contract.Blocked) []string {
 	var tools []string
 	for _, block := range blocks {

@@ -53,6 +53,7 @@ prompt: Triage new mail since the last run and report what needs me today.
 func TestJobFiles(t *testing.T) {
 	files := jobFiles{dir: filepath.Join(t.TempDir(), "jobs")}
 
+	// A job saved before, with the words it was judged on then, still loads.
 	digest := Job{Name: "evening-digest", Schedule: "30 20 * * *", Prompt: "Summarise today.", Notify: NotifyDigest,
 		Intent: []string{"send me a digest every evening"}}
 	if err := files.Save(digest); err != nil {

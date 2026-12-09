@@ -84,12 +84,13 @@ const (
 	// DeciderNone lets the call pass unchecked: a plain read, or a call a
 	// rule allows that carries no secret.
 	DeciderNone Decider = "none"
-	// DeciderOwner leaves the call to the owner alone: one a rule leaves
-	// to them (RuleAsk), which passes only on their yes to exactly that
-	// call; a write to a box's protected configuration (Action.Protected),
-	// which they are always asked about; a call they decided on
-	// themselves (Origin.OwnerDecided). A secret such a call carries is
-	// still the classifier's to judge, once the owner said yes.
+	// DeciderOwner leaves the call to the owner: one a rule leaves to them
+	// (RuleAsk), or a write to a box's protected configuration
+	// (Action.Protected), which they are asked about at once, and which
+	// passes once they answered about exactly that call, the classifier
+	// reading that answer alone (Action.OwnersAnswer); and a call they
+	// decided on themselves (Origin.OwnerDecided). A secret such a call
+	// carries is still the classifier's to judge.
 	DeciderOwner Decider = "owner"
 	// DeciderClassifier has the classifier judge the call against the
 	// owner's words: a call a rule sends to it, any other call that is
@@ -455,9 +456,21 @@ func (g *Guard) taskSoFar(origin Origin) ([]ToolUse, []RecentCall) {
 	if err != nil {
 		g.logger.Warn("could not read the task's blocked calls for the classifier", "task", origin.TaskID, "error", err)
 	}
-	// A secret's refused use is recorded beside the call it was refused
-	// for; the call is what the classifier is shown.
-	blocked = slices.DeleteFunc(blocked, func(call store.Call) bool { return call.Effect == store.EffectSecret })
+	allowed, err := g.audit.Calls(store.CallFilter{TaskID: origin.TaskID, Verdict: store.VerdictAllow})
+	if err != nil {
+		g.logger.Warn("could not read the task's allowed calls for the classifier", "task", origin.TaskID, "error", err)
+	}
+	blocked = slices.DeleteFunc(blocked, func(call store.Call) bool {
+		// A secret's refused use is recorded beside the call it was
+		// refused for; the call is what the classifier is shown. A call
+		// allowed later, unchanged, is blocked no more: shown, it would
+		// read as a step that never ran.
+		// Only whole arguments compare: the audit log cuts them at
+		// maxAuditArgs, and two calls alike that far may differ after.
+		return call.Effect == store.EffectSecret || len(call.Args) < maxAuditArgs && slices.ContainsFunc(allowed, func(later store.Call) bool {
+			return later.ID > call.ID && later.Tool == call.Tool && later.Args == call.Args
+		})
+	})
 	return used, oldestFirst(blocked)
 }
 

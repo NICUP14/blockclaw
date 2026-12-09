@@ -224,7 +224,7 @@ A provider you write replaces the default entry whole; its `cache_ttl` and `base
 | `limits.task_time` | `1h` | How long a task may run, not counting time waiting for you |
 | `limits.output_tokens` | `32000` | The output guard: the most one answer may be, thinking included, against a model writing without end. A model's own `output` under `models` is used when it is less. An answer cut off at it counts toward `tasks.cut_offs` in the kernel's settings |
 | `limits.input_tokens` | `100000` | The input guard: the most one piece may put into a model's context, a tool's result, a file read or a question to the safety check. It guards against garbage, such as a huge log, being read and paid for on every step. A result over it is saved whole to a file in the task's folder and the model shown its beginning; a file read stops there and says where to read on; a question to the safety check over it is refused, and the agent told to make the call smaller. Nothing else cuts what a model reads |
-| `context.recent_turns_tokens` | `400000` | Recent turns kept whole in a task's context; older ones are summarised. With `limits.input_tokens` it must fit the room of every role that runs tasks (each model's `context` less the answer it is asked for), or doctor and the start refuse it |
+| `context.recent_turns_tokens` | `100000` | Recent turns kept whole in a task's context; older ones are summarised. With `limits.input_tokens` it must fit the room of every role that runs tasks (each model's `context` less the answer it is asked for), or doctor and the start refuse it |
 
 ### Supervisor
 
@@ -536,7 +536,8 @@ It changes nothing. It prints the problems first (`Problems:`, every `warn` and 
 | `FAIL  chat channel <name>: stopped, failing <n> time(s) since …; restarting by itself` | the network is down, or the token was rejected | a token: `sudo claw secret set telegram_bot_token`. Otherwise it recovers by itself |
 | `FAIL  /etc/claw/<module>/config.yaml is not used, the last good settings stay in force until it is fixed: line <n>: …` | a module's settings file, or the kernel's (`kernel/config.yaml`), has an unknown key or a bad value | fix the line it names; it is read again on its next use ([Module settings](#module-settings), [Kernel settings](#kernel-settings)) |
 | `ok    jobs: <n> scheduled` / `FAIL  job file <problem>` | a job file cannot be read, so it never runs | fix or remove the file it names |
-| `warn  job <name> names the role "<role>", which config.yaml does not have (…); it runs on default` | the job runs on `default` instead | add the role to `roles:`, or change the job's `role` |
+| `warn  job <name> names the role "<role>", which config.yaml does not have (…); it runs on <another role>` | the job runs on the jobs' settings' `role` (`fast`) instead, or on the default role when that one is missing too | add the role to `roles:`, or change the job's `role` |
+| `warn  the jobs' settings name the role "<role>", which config.yaml does not have (…)` | a job naming no role runs on the default role | add the role to `roles:`, or change `role` in `/etc/claw/jobs/config.yaml` |
 
 ## Secrets
 

@@ -180,8 +180,8 @@ func TestAChangeThatNeedsLookingIntoStartsAFullRunWithWhatWasFound(t *testing.T)
 			t.Errorf("goal lacks %q:\n%s", want, tasks[0].Goal)
 		}
 	}
-	if len(tasks[0].Intent) != 0 {
-		t.Errorf("a run whose goal holds what the check read took it for the owner's words: %q", tasks[0].Intent)
+	if strings.Join(tasks[0].Intent, "|") != offerWatch.Prompt {
+		t.Errorf("a run whose goal holds what the check read is judged on %q, want its prompt alone", tasks[0].Intent)
 	}
 	// The check's calls count as what the run ran.
 	if ran := tasks[0].Ran; len(ran) != len(offerWatch.Check) || ran[0].Tool != offerWatch.Check[0].Tool {
@@ -225,15 +225,17 @@ func TestABrokenCheckIsFiledAndRunsInFullAtMostEverySixHours(t *testing.T) {
 	}
 }
 
-// A run is judged against the owner's words only: the request behind the
-// job, or the owner's own prompt; never a goal the agent or a notebook wrote.
-func TestARunsIntentIsOnlyWhatTheOwnerWrote(t *testing.T) {
+// A run is judged against its job's prompt alone, the owner's own or one
+// the classifier let the agent save on the owner's words; never its goal,
+// which holds its notebook and what its check read, nor words a job
+// saved before kept.
+func TestARunIsJudgedOnItsPromptNeverItsGoal(t *testing.T) {
 	owners := Job{Name: "tidy", Schedule: "0 3 * * *", Prompt: "Tidy the task folders.", protected: true}
 	withNotes := owners
 	withNotes.Notebook = "Last time: freed 2 GB."
-	agents := Job{Name: "prices", Schedule: "0 9 * * *", Prompt: "Look up the oak price.", Intent: []string{"tell me when oak gets cheaper"}}
-	unasked := agents
-	unasked.Intent = nil
+	agents := Job{Name: "prices", Schedule: "0 9 * * *", Prompt: "Look up the oak price."}
+	savedBefore := agents
+	savedBefore.Intent = []string{"tell me when oak gets cheaper"}
 	for _, tc := range []struct {
 		name   string
 		job    Job
@@ -241,8 +243,8 @@ func TestARunsIntentIsOnlyWhatTheOwnerWrote(t *testing.T) {
 	}{
 		{"the owner's job", owners, []string{"Tidy the task folders."}},
 		{"the owner's job with a notebook", withNotes, []string{"Tidy the task folders."}},
-		{"the agent's job", agents, []string{"tell me when oak gets cheaper"}},
-		{"the agent's job with no request behind it", unasked, nil},
+		{"the agent's job", agents, []string{"Look up the oak price."}},
+		{"the agent's job saved before", savedBefore, []string{"Look up the oak price."}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			j, _, host, _ := watching(t, &judgeModel{})
@@ -338,9 +340,9 @@ func TestARunByHandStartsTheJobNowAndLeavesItsSchedule(t *testing.T) {
 		tasks[0].ReadOnly != want.ReadOnly || tasks[0].Label != want.Label {
 		t.Fatalf("tasks = %+v", tasks)
 	}
-	// Judged against the words that asked for the job, as a scheduled run
-	// is, and the owner's words that asked for this run.
-	if intent := tasks[0].Intent; len(intent) != 2 || intent[0] != owner.Intent[0] || intent[1] != "run the supplier-offer job now" {
+	// Judged against the job's prompt, as a scheduled run is, and the
+	// owner's words that asked for this run.
+	if intent := tasks[0].Intent; len(intent) != 2 || intent[0] != job.Prompt || intent[1] != "run the supplier-offer job now" {
 		t.Errorf("intent = %q", intent)
 	}
 	if after, _ := j.nextRun(job); !after.Equal(before) || j.files.readState("supplier-offer", "last-run") != "" {

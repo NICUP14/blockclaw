@@ -206,7 +206,7 @@ func Default() Config {
 			InputTokens:  100_000,
 			OutputTokens: 32_000,
 		},
-		Context: Context{RecentTurnsTokens: 400_000},
+		Context: Context{RecentTurnsTokens: 100_000},
 		Supervisor: Supervisor{
 			ProbeEvery:    Duration(time.Minute),
 			Failures:      3,

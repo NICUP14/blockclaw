@@ -188,8 +188,8 @@ func TestAWatchTheOwnerAskedForRunsFromItsFirstCheckToItsEnd(t *testing.T) {
 		t.Fatalf("check calls = %+v", calls)
 	}
 	if origin := origins[0]; !origin.ReadOnly || origin.Module != Name || origin.Label != "supplier-offer" || origin.Chat != "Supplier" ||
-		strings.Join(origin.Intent, "|") != askedForTheOffer.Intent[0] {
-		t.Errorf("the check ran as %+v, want a read-only run of the job judged against the owner's words", origin)
+		strings.Join(origin.Intent, "|") != "Look for the supplier's offer in the feed." {
+		t.Errorf("the check ran as %+v, want a read-only run of the job judged against its prompt", origin)
 	}
 	inputs, instructions := model.questions()
 	if len(inputs) != 1 || instructions[0] != "JUDGE the change." {
@@ -307,10 +307,8 @@ func TestARunsNotebookReachesTheNextRunAndTheJudgement(t *testing.T) {
 			if first.Goal != want || first.Chat != "Supplier" || first.Label != "offer" {
 				t.Errorf("the first run = %+v\nwant the goal\n%s", first, want)
 			}
-			wantIntent := askedForTheOffer.Intent[0]
-			if protected {
-				wantIntent = "Look for the supplier's offer in the feed."
-			}
+			// The owner's job and the agent's alike: judged on the prompt.
+			wantIntent := "Look for the supplier's offer in the feed."
 			if strings.Join(first.Intent, "|") != wantIntent {
 				t.Errorf("the run is judged against %q, want %q", first.Intent, wantIntent)
 			}
@@ -458,7 +456,7 @@ func TestTheOwnerStartsAJobFromChatAgainOnceItsRunEnded(t *testing.T) {
 	}
 	tasks := host.Tasks()
 	if len(tasks) != 2 || tasks[0].Goal != "Summarise the day.\n\n# Notebook\n(empty)" || tasks[1].Chat != "Digest" ||
-		strings.Join(tasks[1].Intent, "|") != askedForTheOffer.Intent[0] {
+		strings.Join(tasks[1].Intent, "|") != "Summarise the day." {
 		t.Errorf("tasks = %+v", tasks)
 	}
 	runs := use(t, j, askedForTheOffer, "runs", `{"name":"digest"}`).Text()

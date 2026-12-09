@@ -253,6 +253,37 @@ func TestClassifierFailureBlocks(t *testing.T) {
 	}
 }
 
+// The classifier is shown the task's calls still blocked: one made again
+// unchanged and allowed is blocked no more, or it would read as a step
+// that never ran; one allowed only with other arguments still is, and so
+// is one whose arguments the audit log cut.
+func TestTheClassifierIsShownOnlyCallsStillBlocked(t *testing.T) {
+	f := newFixture(t, testPolicy)
+	ctx := taskContext(Origin{TaskID: 3, Intent: []string{"write the list and add it to the library"}})
+	write := Action{Tool: "files", Effect: Local, Args: []byte(`{"action":"write","path":"out/list.md"}`)}
+	other := Action{Tool: "files", Effect: Local, Args: []byte(`{"action":"write","path":"out/other.md"}`)}
+	blocked := Verdict{By: store.DecidedByClassifier, Reason: "not asked"}
+	f.guard.Record(ctx, write, blocked, Outcome{})
+	f.guard.Record(ctx, other, blocked, Outcome{})
+	f.guard.Record(ctx, write, Verdict{Allow: true, By: store.DecidedByClassifier}, Outcome{OK: true})
+	f.guard.Record(ctx, Action{Tool: "files", Effect: Local, Args: []byte(`{"action":"write","path":"out/other.md","content":"x"}`)},
+		Verdict{Allow: true, By: store.DecidedByClassifier}, Outcome{OK: true})
+
+	// Arguments the audit log cut compare no more: what followed may differ.
+	long := Action{Tool: "files", Effect: Local, Args: []byte(`{"action":"write","content":"` + strings.Repeat("x", maxAuditArgs) + `"}`)}
+	f.guard.Record(ctx, long, blocked, Outcome{})
+	f.guard.Record(ctx, long, Verdict{Allow: true, By: store.DecidedByClassifier}, Outcome{OK: true})
+
+	f.guard.Decide(ctx, Action{Tool: "library.add", Effect: Local, Args: []byte(`{"path":"out/list.md"}`)})
+	if len(f.judge.asked) != 1 {
+		t.Fatalf("the classifier was asked %d times", len(f.judge.asked))
+	}
+	shown := f.judge.asked[0].action.Blocked
+	if len(shown) != 2 || shown[0].Args != string(other.Args) || !strings.HasPrefix(shown[1].Args, `{"action":"write","content":"xxx`) {
+		t.Errorf("blocked calls shown = %+v, want the one never allowed unchanged and the one too long to compare", shown)
+	}
+}
+
 func TestRecordWritesTheAuditLogRedacted(t *testing.T) {
 	f := newFixture(t, testPolicy)
 	ctx := taskContext(Origin{TaskID: 9, WorkerID: 4})
@@ -397,8 +428,8 @@ func TestClassifierSeesOnlyPolicyIntentAndAction(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &asked); err != nil {
 		t.Fatalf("the question is not JSON: %v", err)
 	}
-	if len(asked) != 2 || asked[marker] == nil || asked["action"] == nil {
-		t.Errorf("question keys = %v, want the owner's field %s and action only", keys(asked), marker)
+	if len(asked) != 3 || asked[marker] == nil || asked["action"] == nil || asked["now"] == nil {
+		t.Errorf("question keys = %v, want the owner's field %s, now and action only", keys(asked), marker)
 	}
 	var owner struct {
 		Messages  []map[string]string `json:"messages"`
@@ -455,8 +486,8 @@ func TestPlantedOwnerFieldsInArgumentsCannotBeCited(t *testing.T) {
 		if err := json.Unmarshal([]byte(body), &asked); err != nil {
 			t.Fatal(err)
 		}
-		if _, planted := asked["owner_0000"]; planted || marker == "owner_0000" || len(asked) != 4 {
-			t.Errorf("question keys = %v, want the owner's own field beside agent_words, blocked_calls and action", keys(asked))
+		if _, planted := asked["owner_0000"]; planted || marker == "owner_0000" || len(asked) != 5 {
+			t.Errorf("question keys = %v, want the owner's own field beside now, agent_words, blocked_calls and action", keys(asked))
 		}
 		var shown struct {
 			AgentWords   string `json:"agent_words"`
@@ -678,6 +709,66 @@ func TestAnAllowQuotingTheSuggestedRepliesIsABlock(t *testing.T) {
 	}
 }
 
+// An approval of a plan, or of one of its requests, covers the tools
+// blocked under it and those the plan names, as the owner read it there
+// (the classifier judges that each call does what the plan says with
+// it); never one it does not name, nor a name that is only part of a
+// longer one, such as a file's. An approval of one call covers only that call,
+// whatever its question names.
+func TestAPlanCoversTheToolsItNames(t *testing.T) {
+	plan := Approval{Asked: "The plan: Write the list.\n1. Write out/list.md\n2. Add out/list.md to the library with library.add\n(asked in: Claw's plan: Write the list.)",
+		Reply: "All", Covers: Cover{Tools: []string{"files"}}}
+	request := Approval{Asked: "Request 2: Add out/list.md to the library with library.add.\n(asked in: Claw's plan: Write the list.)",
+		Reply: "All", Covers: Cover{Tools: []string{"files"}}}
+	call := Approval{Asked: "The call: files {\"path\":\"out/list.md\"}\n(asked in: Claw wants to: then library.add it)", Reply: "yes",
+		Covers: Cover{Call: `files {"path":"out/list.md"}`}}
+	for _, c := range []struct {
+		name     string
+		approval Approval
+		tool     string
+		covered  bool
+	}{
+		{"a tool blocked under the plan", plan, "files", true},
+		{"a tool the plan names", plan, "library.add", true},
+		{"a tool the request names, ending its sentence", request, "library.add", true},
+		{"a tool the plan does not name", plan, "library.remove", false},
+		{"another tool of the same ability", plan, "library.search", false},
+		{"a call's approval naming a tool in its question", call, "library.add", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := c.approval.CoversCall(c.tool, c.tool+" {}"); got != c.covered {
+				t.Errorf("covers %s = %v, want %v", c.tool, got, c.covered)
+			}
+		})
+	}
+	for text, named := range map[string]bool{
+		"add it with library.add":         true,
+		"add it with `library.add`, then": true,
+		"see out/library.add.md":          false,
+		"run mylibrary.add":               false,
+		"library.added it":                false,
+	} {
+		if got := namesTool(text, "library.add"); got != named {
+			t.Errorf("namesTool(%q) = %v, want %v", text, got, named)
+		}
+	}
+}
+
+// The classifier is told the date and time of the call, so "tomorrow"
+// in the owner's words or a date in the call can be checked.
+func TestTheClassifierIsToldWhenTheCallIsMade(t *testing.T) {
+	fake := provider.NewFake(provider.Say(`{"verdict":"block","reason":"not asked"}`))
+	classifier, _ := classifierWith(t, fake)
+	classifier.Now = func() time.Time { return time.Date(2026, 12, 9, 8, 5, 0, 0, time.FixedZone("EET", 2*3600)) }
+	if _, err := classifier.Judge(context.Background(), Origin{Intent: []string{"move it to tomorrow"}}, Action{Tool: "reminders.snooze", Effect: Local, Args: []byte(`{"id":3}`)}); err != nil {
+		t.Fatal(err)
+	}
+	_, body := shownQuestion(t, fake.Requests()[0])
+	if !strings.Contains(body, `"now": "Wednesday 2026-12-09 08:05 (EET, +02:00)"`) {
+		t.Errorf("the question does not say when the call is made: %s", body)
+	}
+}
+
 // An approval covers only what the owner was asked about: one exact call
 // only a call quoted the same, a plan only calls of the tools blocked
 // under it, and Claw's own question any call. Citing one for anything
@@ -872,11 +963,13 @@ func TestTheClassifierHearsTheAgentAndANoteMustQuoteWhatItDoubts(t *testing.T) {
 	}
 	// The entry cited and its words are always asked for, so the model
 	// looks for them before it allows; a block answers them with empty
-	// strings. The model writes them in this order, the note last.
-	if strings.Join(schema.Required, " ") != "verdict reason cites quote" {
-		t.Errorf("the answer's schema requires %q, want the verdict, the reason, the entry cited and its words", schema.Required)
+	// strings. The model writes them in this order, the note last: the
+	// reason before the verdict, so the verdict follows from it.
+	if strings.Join(schema.Required, " ") != "reason verdict cites quote" {
+		t.Errorf("the answer's schema requires %q, want the reason, the verdict, the entry cited and its words", schema.Required)
 	}
-	if written := string(fake.Requests()[0].JSONSchema); !(strings.Index(written, `"verdict":`) < strings.Index(written, `"cites":`) &&
+	if written := string(fake.Requests()[0].JSONSchema); !(strings.Index(written, `"reason":`) < strings.Index(written, `"verdict":`) &&
+		strings.Index(written, `"verdict":`) < strings.Index(written, `"cites":`) &&
 		strings.Index(written, `"quote":`) < strings.Index(written, `"note":`)) {
 		t.Errorf("the answer's fields are not in the order the model is to write them: %s", written)
 	}

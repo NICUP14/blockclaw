@@ -27,6 +27,9 @@ type Settings struct {
 	// Notify says whether the jobs' reports make the owner's phone buzz.
 	// A report its job marks urgent always does.
 	Notify notifySettings `yaml:"notify"`
+	// Role is the model role the runs of a job that names none use, and
+	// of one naming a role config.yaml lacks.
+	Role string `yaml:"role"`
 }
 
 // notifySettings say whether the jobs' reports buzz.
@@ -60,6 +63,7 @@ func Defaults() Settings {
 	s.Every, s.IdleLeast, s.RunningFor = 30*time.Second, time.Hour, 2*time.Hour
 	s.Check.BrokenRetry = 6 * time.Hour
 	s.Notify.JobReport, s.Notify.Digest = reportWhenRelevant, true
+	s.Role = "fast"
 	return s
 }
 

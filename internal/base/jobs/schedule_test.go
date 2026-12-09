@@ -45,7 +45,7 @@ func (c *clock) started() int { return len(c.host.Tasks()) }
 func TestTheSchedulerRunsJobsOnSchedule(t *testing.T) {
 	c := newClock(t, "07:00")
 	c.jobs.files.Save(Job{Name: "morning-mail", Schedule: "40 7 * * 1-5", Prompt: "Triage mail.", Chat: "inbox", Role: "fast",
-		Mode: ModeRead, Notify: NotifyDigest, Intent: []string{"triage my mail every weekday"}})
+		Mode: ModeRead, Notify: NotifyDigest})
 
 	c.at("07:00")
 	c.at("07:39")
@@ -59,7 +59,7 @@ func TestTheSchedulerRunsJobsOnSchedule(t *testing.T) {
 	// The task carries everything about the job the kernel needs.
 	task := c.host.Tasks()[0]
 	if task.Label != "morning-mail" || task.Chat != "inbox" || task.Role != "fast" || !task.ReadOnly || task.Level != contract.LevelUrgent ||
-		len(task.Intent) != 1 || task.Intent[0] != "triage my mail every weekday" {
+		len(task.Intent) != 1 || task.Intent[0] != "Triage mail." {
 		t.Errorf("task = %+v", task)
 	}
 	c.at("07:40") // the same minute, checked again half a minute later

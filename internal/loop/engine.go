@@ -61,7 +61,8 @@ type Abilities interface {
 	Shell(ctx context.Context, box, command, dir string, taskID int64) (contract.Result, error)
 	// ProtectedPaths lists a box's protected configuration, relative
 	// to its state; WriteProtected replaces one such file, which only the
-	// owner's yes leads to.
+	// owner's answer about exactly that write, read as approving it,
+	// leads to.
 	ProtectedPaths(ctx context.Context, box string) ([]string, error)
 	WriteProtected(ctx context.Context, box, file, content string) error
 }

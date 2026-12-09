@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"blockclaw/internal/config"
 	"blockclaw/internal/provider"
@@ -49,6 +50,8 @@ type Classifier struct {
 	// asked is the input guard (limits.input_tokens), or the room of the
 	// role's models when that is smaller. Nil means the defaults.
 	Config func() config.Config
+	// Now is the time the classifier is told it is; nil means the clock.
+	Now func() time.Time
 }
 
 // NewClassifier returns a classifier that reads its policy from promptPath
@@ -60,6 +63,14 @@ func NewClassifier(model Model, role, promptPath string, spent func(ctx context.
 		role = config.RoleFast
 	}
 	return &Classifier{model: model, role: role, promptPath: promptPath, spent: spent}
+}
+
+// now is the time the classifier is told it is.
+func (c *Classifier) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
 }
 
 // questionBytes is the largest question the classifier is given, as JSON.
@@ -110,12 +121,15 @@ type ownerApproval struct {
 
 // questionRest is everything else the classifier is shown.
 type questionRest struct {
+	// Now is the date and time the call is made, so dates in it and in
+	// the owner's words ("tomorrow", "today at 8") can be checked.
+	Now string `json:"now"`
 	// AgentWords is what the agent wrote beside the call in its turn,
 	// whole, when it wrote anything.
 	AgentWords string `json:"agent_words,omitempty"`
 	// ToolsUsed and BlockedCalls are what the task did before: every tool
-	// its calls were allowed to, with how many times, and the calls
-	// blocked in it.
+	// its calls were allowed to, with how many times, and its calls still
+	// blocked (taskSoFar).
 	ToolsUsed    []toolUsed     `json:"tools_used,omitempty"`
 	BlockedCalls []shownCall    `json:"blocked_calls,omitempty"`
 	Action       questionAction `json:"action"`
@@ -166,12 +180,13 @@ type recentShown struct {
 	OK        bool   `json:"ok"`
 }
 
-// answerSchema makes the model reply with a verdict, one line of reason,
-// and the entry of the owner's it cites with the words it quotes from it
-// (required, so that the model always thinks of them; a block may leave
-// them empty); and, when it has one, a note for the agent with the words
-// it doubts. The model writes them in the order required names them, the
-// prompt's order, the note last.
+// answerSchema makes the model reply with one line of reason, then its
+// verdict, and the entry of the owner's it cites with the words it quotes
+// from it (required, so that the model always thinks of them; a block may
+// leave them empty); and, when it has one, a note for the agent with the
+// words it doubts. The model writes them in the order required names them,
+// the prompt's order, the note last: the reason first, so the verdict
+// follows from it rather than the reason from the verdict.
 var answerSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
@@ -182,7 +197,7 @@ var answerSchema = map[string]any{
 		"note":       map[string]any{"type": "string"},
 		"note_quote": map[string]any{"type": "string"},
 	},
-	"required":             []string{"verdict", "reason", "cites", "quote"},
+	"required":             []string{"reason", "verdict", "cites", "quote"},
 	"additionalProperties": false,
 }
 
@@ -205,7 +220,7 @@ const (
 // may cite it: the texts a quote may come from and the calls it covers.
 type entry struct {
 	quotable []string
-	covers   Cover
+	covers   func(tool, quoted string) bool
 	approval bool
 }
 
@@ -216,7 +231,7 @@ func (c *Classifier) Judge(ctx context.Context, origin Origin, action Action) (J
 		return Judgement{}, fmt.Errorf("the question for the classifier could not be written: %w", err)
 	}
 	asked := question{marker: marker, owner: ownerPart{Messages: []ownerMessage{}, Approvals: []ownerApproval{}},
-		rest: questionRest{AgentWords: strings.TrimSpace(action.Words),
+		rest: questionRest{Now: c.now().Format("Monday 2006-01-02 15:04 (MST, -07:00)"), AgentWords: strings.TrimSpace(action.Words),
 			Action: questionAction{Tool: action.Tool, Effect: action.Effect, Arguments: string(action.Args),
 				Secrets: action.Secrets, Destination: action.Destination}}}
 	entries := map[string]entry{}
@@ -233,7 +248,7 @@ func (c *Classifier) Judge(ctx context.Context, origin Origin, action Action) (J
 		asked.owner.Messages = append(asked.owner.Messages, message)
 		// The context lines are Claw's, such as the replies it suggested,
 		// which the agent may have written: only the owner's part backs.
-		entries[message.ID] = entry{quotable: []string{OwnersPart(text)}, covers: Cover{Any: true}}
+		entries[message.ID] = entry{quotable: []string{OwnersPart(text)}, covers: Cover{Any: true}.Covers}
 	}
 	for i, approval := range origin.Approvals {
 		if action.OwnersAnswer && (approval.Covers.Call == "" || approval.Covers.Call != action.Quoted) {
@@ -244,7 +259,7 @@ func (c *Classifier) Judge(ctx context.Context, origin Origin, action Action) (J
 		// Only the reply is the owner's: what Claw asked them is shown, and
 		// an answer of any kind is recorded, so quoting the question would
 		// back what the reply may refuse.
-		entries[shown.ID] = entry{quotable: []string{OwnersPart(approval.Reply)}, covers: approval.Covers, approval: true}
+		entries[shown.ID] = entry{quotable: []string{OwnersPart(approval.Reply)}, covers: approval.CoversCall, approval: true}
 	}
 	for _, used := range action.Used {
 		asked.rest.ToolsUsed = append(asked.rest.ToolsUsed, toolUsed{Tool: used.Tool, Calls: used.Calls})
@@ -306,7 +321,7 @@ func (c *Classifier) Judge(ctx context.Context, origin Origin, action Action) (J
 		if !found || !textutil.Quoted(answer.Quote, cited.quotable) {
 			return Judgement{Allow: false, Reason: unbacked, Note: note, CostUSD: cost}, nil
 		}
-		if !cited.covers.Covers(action.Tool, action.Quoted) {
+		if !cited.covers(action.Tool, action.Quoted) {
 			return Judgement{Allow: false, Reason: uncovered, Note: note, CostUSD: cost}, nil
 		}
 		words := strings.TrimSpace(answer.Quote)

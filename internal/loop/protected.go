@@ -1,8 +1,9 @@
 // Writes to a box's protected configuration: the paths of its state
 // that its recipe protected (docs/security.md, "Protected configuration").
-// Only the owner decides such a write (guard.DeciderOwner), never the
-// rules or the classifier: it always goes to them, quoted with its whole
-// content, and only their yes makes Claw write it, through root inside
+// Such a write is the owner's (guard.DeciderOwner), never the rules': it
+// always goes to them, quoted with its whole content, and only their
+// answer about exactly that write, read by the classifier as approving
+// it (guard.Action.OwnersAnswer), makes Claw write it, through root inside
 // the instance.
 
 package loop

@@ -96,7 +96,8 @@ func (s *Service) ProtectedPaths(ctx context.Context, box string) ([]string, err
 
 // WriteProtected replaces a protected path of a box's state, or a
 // file inside a protected folder, with content, through root inside the
-// instance, and locks it again. Only the owner's yes leads here. The
+// instance, and locks it again. Only the owner's answer about exactly this
+// write, read by the classifier as approving it, leads here. The
 // box's servers are restarted, so they read the new file.
 func (s *Service) WriteProtected(ctx context.Context, box, file, content string) error {
 	if !validProtectedPath(file) {

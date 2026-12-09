@@ -62,8 +62,8 @@ func (f *feedAbility) Call(context.Context, string, json.RawMessage) (contract.R
 // The owner asks for a watch in their own words; Claw saves it, the owner
 // sees it in /jobs and starts a run from chat. The run starts in the
 // job's chat with the job's data under its headings, keeps its notebook,
-// cannot change its own check, is judged against the owner's words that
-// asked for the watch (never the job's prompt or the command), and its
+// cannot change its own check, is judged against the job's prompt, which
+// the classifier let it save on the owner's words (never the command), and its
 // done ends the watch, which the owner is told in the job's chat.
 func TestTheOwnerAsksForAWatchRunsItFromChatAndItsAnswerEndsIt(t *testing.T) {
 	w := newWorld(t)
@@ -128,8 +128,8 @@ func TestTheOwnerAsksForAWatchRunsItFromChatAndItsAnswerEndsIt(t *testing.T) {
 	if !strings.Contains(refused, "a run never changes its own job's check, so nothing was saved") {
 		t.Errorf("the run changing its own check was answered %q", refused)
 	}
-	if words := w.ownerMessages("jobs.save"); len(words) != 1 || words[0] != asked {
-		t.Errorf("the run's action was judged against %q, want only the owner's words that asked for the watch", words)
+	if words := w.ownerMessages("jobs.save"); len(words) != 1 || words[0] != "Look for the supplier's offer." {
+		t.Errorf("the run's action was judged against %q, want only the job's prompt, which the classifier let it save on the owner's words", words)
 	}
 
 	w.say("villa", "m4", "/jobs")

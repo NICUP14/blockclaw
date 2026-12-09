@@ -66,11 +66,12 @@ type Job struct {
 	Prompt string `yaml:"prompt"`
 	Mode   string `yaml:"mode,omitempty"`
 	Notify string `yaml:"notify,omitempty"`
-	// Intent holds the owner's messages that asked for this job. The
-	// classifier judges the job's actions against them, so a job the agent
-	// created cannot approve its own actions through its prompt.
+	// Intent is what jobs saved before were judged on; a job is now
+	// judged on its prompt (judgedOn). It is read only so their files
+	// still load, and goes at their next save.
 	Intent []string `yaml:"intent,omitempty"`
-	// Role is the model role its runs use; empty means default.
+	// Role is the model role its runs use; empty means the jobs' settings'
+	// role (Jobs.role).
 	Role string `yaml:"role,omitempty"`
 	// Until, for a job that watches for something, says when it is done.
 	// The run that finds it so deletes the job.

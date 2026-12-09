@@ -90,7 +90,7 @@ func (j *Jobs) Tools() []contract.Tool {
 				`"prompt":{"type":"string","description":"What each run should do or look for"},`+
 				`"chat":{"type":"string","description":"The name of the chat to report in, such as Jobs; it is opened the first time. Defaults to this one"},`+
 				`"mode":{"type":"string","enum":["read"],"description":"read limits runs to tools that only look"},`+
-				`"role":{"type":"string","description":"The model role runs use"},`+
+				`"role":{"type":"string","description":"The model role runs use; left out, the jobs' default role (fast)"},`+
 				`"until":{"type":"string","description":"For a watch: when it is done, such as \"the supplier's offer arrived\""},`+
 				`"notify":{"type":"string","enum":["digest"],"description":"digest files its reports with the digest instead of notifying"},`+
 				checkProperty, "name")},
@@ -107,7 +107,7 @@ func (j *Jobs) Tools() []contract.Tool {
 				"Refused for a job switched off on the host or already running. " +
 				"Only the job's own runs read and write its notebook.",
 			Schema: toolcall.Object(`"name":{"type":"string"},`+
-				`"request":{"type":"string","description":"What the owner asks this run also to do, in your words; the run is judged against the owner's own messages"}`, "name")},
+				`"request":{"type":"string","description":"What the owner asks this run also to do, in your words; the run is judged against the job's prompt and the owner's own messages"}`, "name")},
 		{Name: "runs", Effect: guard.Read,
 			Description: "List a job's runs, newest first: when each ran and how it went (output unchanged, not worth telling and why, told the owner, started a task, check broken).",
 			Schema: toolcall.Object(`"name":{"type":"string","description":"The job's name"},`+
@@ -202,10 +202,20 @@ func (j *Jobs) save(ctx context.Context, raw json.RawMessage) (contract.Result, 
 		return refuseProtected(args.Name)
 	}
 	origin := guard.OriginFrom(ctx)
-	if args.Check != nil && origin.Module == Name && origin.Label == args.Name {
-		// The check decides when a run starts at all; a run that could
-		// change it could quiet its own job.
-		return toolcall.Result("", toolcall.Problemf("a run never changes its own job's check, so nothing was saved; the owner, or a task outside this job's runs, changes it"))
+	if origin.Module == Name && origin.Label == args.Name {
+		// The check decides when a run starts at all, and the prompt what
+		// a run may do (judgedOn): a run that could change either could
+		// quiet its own job, or widen what its later runs may do.
+		var own []string
+		if args.Check != nil {
+			own = append(own, "check")
+		}
+		if args.Prompt != "" {
+			own = append(own, "prompt")
+		}
+		if len(own) > 0 {
+			return toolcall.Result("", toolcall.Problemf("a run never changes its own job's %s, so nothing was saved; the owner, or a task outside this job's runs, changes it", strings.Join(own, " and ")))
+		}
 	}
 	job, err := j.files.Get(args.Name)
 	existed := err == nil
@@ -216,7 +226,9 @@ func (j *Jobs) save(ctx context.Context, raw json.RawMessage) (contract.Result, 
 	if !existed {
 		job = Job{Name: args.Name, Chat: origin.Chat}
 	}
-	// What is given replaces what was there; the rest is kept.
+	// What is given replaces what was there; the rest is kept, but for the
+	// words a job saved before was judged on, which are no longer read.
+	job.Intent = nil
 	job.Schedule = textutil.Or(args.Schedule, job.Schedule)
 	job.Prompt = textutil.Or(args.Prompt, job.Prompt)
 	job.Chat = textutil.Or(args.Chat, job.Chat)
@@ -242,9 +254,6 @@ func (j *Jobs) save(ctx context.Context, raw json.RawMessage) (contract.Result, 
 	if schedule, err := parseSchedule(job.Schedule); err == nil && schedule.idle() && schedule.idleEvery < j.limits().IdleLeast {
 		return toolcall.Result("", toolcall.Problemf("schedule %q: an idle job runs at most every %s; the quiet hours are for chores, not for watching", job.Schedule, j.limits().IdleLeast))
 	}
-	// Each run is judged against what the owner said when asking for it,
-	// never against the job's own prompt.
-	job.Intent = origin.Intent
 
 	var reverse contract.Call
 	if existed {

@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"blockclaw/internal/contract"
 	"blockclaw/internal/settings"
+	"blockclaw/internal/textutil"
 )
 
 // Name is the module's name.
@@ -97,10 +99,15 @@ func (j *Jobs) Health(context.Context) []string {
 	for _, problem := range problems {
 		lines = append(lines, "FAIL  job file "+problem.Error())
 	}
+	roles := strings.Join(j.host.Roles(), ", ")
+	if role := j.limits().Role; !slices.Contains(j.host.Roles(), role) {
+		lines = append(lines, fmt.Sprintf("warn  the jobs' settings name the role %q, which config.yaml does not have (it has %s); "+
+			"a job naming no role runs on the default role until it is added or the setting changed", role, roles))
+	}
 	for _, job := range jobs {
-		if job.Role != "" && j.role(job) == "" {
+		if job.Role != "" && !slices.Contains(j.host.Roles(), job.Role) {
 			lines = append(lines, fmt.Sprintf("warn  job %s names the role %q, which config.yaml does not have (it has %s); "+
-				"it runs on default until the role is added or the job changed", job.Name, job.Role, strings.Join(j.host.Roles(), ", ")))
+				"it runs on %s until the role is added or the job changed", job.Name, job.Role, roles, textutil.Or(j.role(job), "the default role")))
 		}
 	}
 	return lines

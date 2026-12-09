@@ -26,9 +26,10 @@ type Origin struct {
 	// the answer, never counted as the owner's. It may be shorter than
 	// Intent.
 	Answers []string
-	// Approvals are the owner's yeses to what Claw asked them, each with
-	// what it covers. Only the loop adds one, from the owner's own reply;
-	// a worker carries its parent's.
+	// Approvals are the owner's answers to what Claw asked them, one for
+	// each thing asked about, each with what it may cover; how far a
+	// reply approves it is the classifier's to read. Only the loop adds
+	// one, from the owner's own reply; a worker carries its parent's.
 	Approvals []Approval
 	// ReadOnly limits the task to read-class tools (a job with mode: read).
 	ReadOnly bool
@@ -84,14 +85,15 @@ type Approval struct {
 // Cover is what calls an approval covers. One of its fields is set; an
 // approval with none covers nothing.
 type Cover struct {
-	// Any is a yes to Claw's own question: it covers any call, as a
+	// Any is an answer to Claw's own question: it covers any call, as a
 	// message of the owner's does.
 	Any bool `json:"any,omitempty"`
 	// Call is the one call approved, as Guard.Quote writes it: only a
 	// call quoted the same is covered.
 	Call string `json:"call,omitempty"`
-	// Tools are the tools of the calls blocked under an approved plan:
-	// only a call of one of them is covered.
+	// Tools are the tools of the calls blocked under a plan: only a call
+	// of one of them, or of a tool the plan names, is covered
+	// (Approval.CoversCall).
 	Tools []string `json:"tools,omitempty"`
 }
 
@@ -105,6 +107,37 @@ func (c Cover) Covers(tool, quoted string) bool {
 		return c.Call == quoted
 	}
 	return slices.Contains(c.Tools, tool)
+}
+
+// CoversCall reports whether the approval covers a call: what its Cover
+// covers, and, for an approval of a plan or one of its requests (Tools),
+// also a call of a tool the plan names, the owner having read it there.
+func (a Approval) CoversCall(tool, quoted string) bool {
+	return a.Covers.Covers(tool, quoted) || len(a.Covers.Tools) > 0 && namesTool(a.Asked, tool)
+}
+
+// namesTool reports whether text names tool as a whole name: not as part
+// of a longer one, such as a path or another tool's name.
+func namesTool(text, tool string) bool {
+	inName := func(r byte) bool {
+		return r == '_' || r == '-' || r == '.' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+	}
+	for start := 0; tool != ""; {
+		at := strings.Index(text[start:], tool)
+		if at < 0 {
+			return false
+		}
+		at += start
+		end := at + len(tool)
+		// A name may end a sentence: a dot after it is not part of it
+		// when nothing of a name follows the dot.
+		after := end < len(text) && inName(text[end]) && !(text[end] == '.' && (end+1 == len(text) || !inName(text[end+1])))
+		if (at == 0 || !inName(text[at-1])) && !after {
+			return true
+		}
+		start = at + 1
+	}
+	return false
 }
 
 type originKey struct{}

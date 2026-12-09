@@ -15,4 +15,4 @@ description: How to set up watches and scheduled jobs, run and switch them, and 
 - A check is given when a job is created or changed with `save` in another task.
 - The owner's jobs change only on the host: tell the owner what you would change and why. When a job's file cannot be read, tell the owner.
 - A watch ends when what `Watch ends when` says is met: report it with `done` set to true.
-- A job's run already runs in its job's chat, so leave `chat` out of its reports. When you create a job with `save`, give `chat`: a chat named after what it watches, such as an inbox or a feed. Give `role` `fast` for simple checks, `default` otherwise.
+- A job's run already runs in its job's chat, so leave `chat` out of its reports. When you create a job with `save`, give `chat`: a chat named after what it watches, such as an inbox or a feed. Leave `role` out for routine work, whose runs then use the jobs' default role, fast; give `default` only when each run needs judgement, research or writing of substance.

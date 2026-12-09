@@ -379,12 +379,12 @@ One YAML file per job, named `<name>.yaml` after its job. Read strictly. Code: `
 | `chat` | no | a chat's name | **Jobs** | The chat its runs work and report in; opened the first time. |
 | `mode` | no | `read` | any effect | `read` limits runs to read-class tools |
 | `notify` | no | `digest` | the `job_report` line of `notify` in the jobs module's settings | `digest` makes its reports buzz by the `digest` line instead ([Module settings](#module-settings)) |
-| `role` | no | a role in `config.yaml`'s `roles` | `default` | The model role its runs use. The work decides it: `fast` for a simple check, `smart` for hard work |
+| `role` | no | a role in `config.yaml`'s `roles` | the jobs' settings' `role`, `fast` | The model role its runs use. The work decides it: `fast` for routine work, `default` when each run needs judgement, research or writing of substance, `smart` for the hardest; a role `config.yaml` lacks runs on the settings' role |
 | `until` | no | text | | Makes it a watch that ends when this is so |
 | `check` | no | list of `{tool: ability.tool, args: {…}}` | | Read-only calls run first, without a model |
 | `notebook` | no | text | | What earlier runs kept for the next one. Its markdown links are the job's arguments, which its `check` reads as `$name` ([The check](#the-check)) |
 | `keep_notebook` | no | `true` or `false` | `true` | `false`: no notebook is asked for, accepted or shown |
-| `intent` | no | list of strings | the job's `prompt`, for the owner's jobs | The owner's words its runs are judged against (the code calls them intent). `jobs.save` sets it to the messages that asked for the job |
+| `intent` | no | list of strings | none | Only in a job saved by an earlier version, whose runs were judged against it then: it is not read, and goes at the job's next save. Every job's runs are judged against its `prompt` |
 
 ```yaml
 name: release-watch
@@ -430,7 +430,7 @@ The binary holds no job: a shipped job's schedule and prompt change in its file 
 | `relevant` | Worth telling the owner: `summary` is posted, offering the reply **Look into it** |
 | `urgent` | The post notifies |
 | `done` | The watch's `until` is met: the watch ends (never a job without `until`, never a protected job) |
-| `needs_run` | A full run starts, with the check's output in its goal and the check's calls first in its `_Ran:_` line; its actions are checked against the request that made the job, never against the goal |
+| `needs_run` | A full run starts, with the check's output in its goal and the check's calls first in its `_Ran:_` line; its actions are checked against the job's prompt, never against the goal |
 | `summary` | What is posted; empty with `relevant` means a full run |
 
 A failing judgement also starts a full run. A check that fails files an issue and starts a full run, which does the job without the check, then at most once every 6 hours while it keeps failing.
@@ -570,11 +570,11 @@ Code: `internal/base/jobs/jobs.go`.
 | Tool | Effect | Arguments | Notes |
 |---|---|---|---|
 | `list` | read | none | |
-| `save` | local | `name` (required), `schedule`, `prompt`, `chat`, `mode` (`read`), `role`, `until`, `notify` (`digest`), `check` | Creates, or changes only what is given. An empty `mode`, `until` or `notify` clears it. Refused for a protected job, and with a `check` from a run of the same job |
+| `save` | local | `name` (required), `schedule`, `prompt`, `chat`, `mode` (`read`), `role`, `until`, `notify` (`digest`), `check` | Creates, or changes only what is given. An empty `mode`, `until` or `notify` clears it. Refused for a protected job, and with a `check` or a `prompt` from a run of the same job: the check decides when a run starts, the prompt what its runs may do |
 | `delete` | local | `name` (required) | Keeps a backup for `restore` |
 | `notebook` | read | `text` (required, the whole notebook) | Only inside a run of a job that keeps a notebook; replaces it. Its markdown links are the job's arguments. Refused with a `check`: no run changes its job's check |
 | `restore` | local | `backup` (required, the id a change returned) | |
-| `run` | local | `name` (required), `request` | Starts one full run now, as its schedule would (same role, mode, chat and notebook), without its check; the schedule and next run are unchanged. `request` is what the owner asks this run also to do, in the agent's words: the run's goal has it under `# The owner asks this run also` after the job's prompt, and the run is judged against the job's own owner's words (its `intent`) plus the owner's messages of the task that asked. Works for every job, the owner's too. Refused for an unknown job, one switched off on the host (an empty file in `/etc/claw/jobs`), and one whose run started within 2 hours (`running_for`) and has not ended; one switched off in chat runs once and stays off. The owner's `/jobs run <name>` does the same, without a request |
+| `run` | local | `name` (required), `request` | Starts one full run now, as its schedule would (same role, mode, chat and notebook), without its check; the schedule and next run are unchanged. `request` is what the owner asks this run also to do, in the agent's words: the run's goal has it under `# The owner asks this run also` after the job's prompt, and the run is judged against the job's prompt plus the owner's messages of the task that asked. Works for every job, the owner's too. Refused for an unknown job, one switched off on the host (an empty file in `/etc/claw/jobs`), and one whose run started within 2 hours (`running_for`) and has not ended; one switched off in chat runs once and stays off. The owner's `/jobs run <name>` does the same, without a request |
 | `runs` | read | `name` (required), `since_hours`, `limit` | The job's runs, newest first; without `since_hours` or `limit`, every one: number, time, how it went (`unchanged`, `not worth telling`, `told the owner`, `started a task`, `check broken`, `check broken, waiting`, `could not go on`), the task it started, and why: the judge's reason, what it told the owner, the check's error. Kept like tasks; deleted with the job, or when a watch ends |
 | `run_info` | read | `name` (required), `run` (required, its number) | One run whole; one that started a task names it, to read with `system` action `task` |
 | `switch` | local | `name` (required), `on` (required, boolean) | Switches any job off or on, protected ones included, without touching its file. Switched off, it does not run on its schedule or when idle, `run` (and `/jobs run`) still runs it once and it stays off, and `list` and `/jobs` show it as `switched off in chat`; switched on, it runs at its next slot, never for one it missed. Refused to switch on a job switched off on the host (an empty file in `/etc/claw/jobs`) |
@@ -736,7 +736,7 @@ Every limit, period and size of a built-in module, `system` included, is in its 
 | Module | File in the repository | Keys | Groups |
 |---|---|---|---|
 | `issues` | `etc/issues/config.yaml` | 8 | `stored` (what one issue keeps), `complaint` (a result the owner disliked, or `/issue`) |
-| `jobs` | `etc/jobs/config.yaml` | 6 | `every`, `idle_least`, `check` (a watch's check: broken retry), `running_for`, `notify` (whether a job's report, and the digest, buzz: `job_report` `true`, `false` or `when_relevant`; `digest`) |
+| `jobs` | `etc/jobs/config.yaml` | 7 | `every`, `idle_least`, `check` (a watch's check: broken retry), `running_for`, `notify` (whether a job's report, and the digest, buzz: `job_report` `true`, `false` or `when_relevant`; `digest`), `role` (the model role of a job that names none: `fast`) |
 | `library` | `etc/library/config.yaml` | 2 | `documents` (how long a removed one is kept), `search` (how a heading weighs) |
 | `memory` | `etc/memory/config.yaml` | 22 | `shown` (what every task sees), `owner` ("The owner", and the log of the owner's messages kept), `search` (how matches rank), `tools`, `topics`, `keep`, `organise` (and the tidy), `overview` (`/memory`) |
 | `reminders` | `etc/reminders/config.yaml` | 7 | `say` (how often, again after, late after), `ahead` (the days every task is told about), `morning_hour`, `text_chars`, `later` (the snooze reply) |

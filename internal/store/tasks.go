@@ -267,7 +267,7 @@ const (
 	// IntentRequest is the owner's words a module passed on when it
 	// started the task, such as a job's request, written another time.
 	IntentRequest = "request"
-	// IntentApproval is the owner's yes to something Claw asked them,
+	// IntentApproval is the owner's answer to something Claw asked them,
 	// recorded by Claw: their reply (Text), what they were shown
 	// (Answers) and what it covers (Covers). Lines of the kind "record",
 	// Claw's sentences of approvals from before there were these, are

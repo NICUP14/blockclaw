@@ -53,7 +53,7 @@ limits:
   output_tokens: 32000           # the most one answer may be, thinking included: guards against a model writing without end. A model's own output under models is used when it is less
 
 context:
-  recent_turns_tokens: 400000    # cap on recent turns kept in a task's context
+  recent_turns_tokens: 100000    # cap on recent turns kept in a task's context
 
 supervisor:
   probe_every: 1m                # how often each box instance is checked

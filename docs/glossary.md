@@ -34,9 +34,9 @@ The words BlockClaw's documents use, in plain terms, grouped by subject.
 
 ## Permission
 
-**The owner's words.** What you wrote for a task, stored when you sent it, and your replies to it, approvals included. Only your own words count: a forwarded message, a page the agent read or a job the agent wrote never do. Every check is against them. The code calls them *intent*.
+**The owner's words.** What you wrote for a task, stored when you sent it, and your replies to it, approvals included. Only your own words count: a forwarded message, a page the agent read or a skill the agent wrote never do. A job's prompt counts for its own runs: your job's, or one the classifier let Claw save on your words. Every check is against them. The code calls them *intent*.
 
-**Check.** What every action that can change something or send something out goes through, in every task: the rules in `rules.yaml`, then the classifier, which judges it against your words. Every shell command and every call with a web address is checked too. Only plain reads are not. An allow must quote your words that back it, and Claw checks the quote is in your messages. When the classifier blocks, the agent may try once more, then states its plan, and Claw asks you about that plan in the **Approvals** chat; reply yes to approve it.
+**Check.** What every action that can change something or send something out goes through, in every task: the rules in `rules.yaml`, then the classifier, which judges it against your words. Every shell command and every call with a web address is checked too. Only plain reads are not. An allow must quote your words that back it, and Claw checks the quote is your own words, in a message or in an answer to Claw, and that what it quotes covers the call. When the classifier blocks, the agent may try once more, then states its plan, and Claw asks you about that plan in the **Approvals** chat; answer in your own words, and what your answer approves covers the steps the plan lists.
 
 **Effect class.** What a tool does to the world: `read`, `local` (inside the workspace or an instance) or `external` (send, post, buy, change an account). A tool that declares none counts as `external`. `local` and `external` actions are checked; a `read` is checked only when it carries a web address.
 
@@ -58,7 +58,7 @@ The words BlockClaw's documents use, in plain terms, grouped by subject.
 
 **Skill.** A folder with a `SKILL.md`: instructions, optionally with scripts and reference files. The agent loads one when a task needs it. Yours are in `/etc/claw/skills`; those the agent installs, in `/var/lib/claw/skills`.
 
-**Job.** A scheduled task, written as a YAML file: a name, a `schedule` and a `prompt`. Yours (the built-in ones, and the files in `/etc/claw/jobs`) the agent cannot change; it can change the ones it set up. `/jobs` lists them.
+**Job.** A scheduled task, written as a YAML file: a name, a `schedule` and a `prompt`. Yours (the built-in ones, and the files in `/etc/claw/jobs`) the agent cannot change; it can change the ones it set up, though never a job's check or prompt from a run of that job. Its runs are judged against its prompt. `/jobs` lists them.
 
 **Watch.** A job that looks for something until it happens (`until:`), usually with a `check:` the jobs module runs without a model.
 

@@ -32,7 +32,7 @@ chat: Watches
 mode: read
 
 # The model role its runs use, from roles in config.yaml (fast, default,
-# smart). Left out: default.
+# smart). Left out: the jobs' default role, fast.
 role: fast
 
 # digest folds its reports into the evening digest. Left out: each report
@@ -63,5 +63,4 @@ prompt: >-
   delivered. Tell me when its status changes, with the carrier and the
   expected date, and suggest a reminder for the delivery day.
 
-# Not written by hand: intent (the owner's messages that asked for a job
-# the agent made) and notebook (what the runs keep) are Claw's.
+# Not written by hand: notebook (what the runs keep) is Claw's.
