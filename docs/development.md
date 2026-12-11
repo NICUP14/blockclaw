@@ -414,7 +414,7 @@ Each of these runs only against a fake, was checked once by hand, or needs what 
 | Sealing to a TPM on Debian (`libtss2-esys` and `libtss2-rc`, which the `.deb` recommends) | The Debian run had no TPM | `systemd-creds has-tpm2` lists `+libraries`; doctor: `ok  secrets: sealed to the TPM` |
 | The `web` box as a container without KVM, and its remote view on a VPS | No VM run installs a block | `sudo claw install web` on a host without KVM; doctor `--deep`'s `box web` lines |
 | The gateway as a service with a real key; the first real task | Needs root and a key | *deep* (it answers); *chat*: the first message |
-| The AppArmor profiles under real use, and switching to enforce | Profiles ship in complain mode; checked here only with `apparmor_parser --skip-kernel-load` | *deep* counts the AppArmor complaints; after a week `sudo aa-logprof` |
+| The AppArmor profiles under real use, and switching to enforce | Profiles ship in complain mode; checked here only with `apparmor_parser --skip-kernel-load` | *deep* counts the AppArmor complaints; after a week, the kernel journal (`journalctl -k | grep 'profile="claw'`) |
 | The unit files | Checked once by hand with `systemd-analyze verify` | *deep*: the service lines and the watchdog |
 | The offline bridge, its firewall table and the dnsmasq rules on the host | Needs root; the rules were rehearsed once by hand in a network namespace | *deep*: every offline box cannot look a name up or reach the internet |
 | The agent's install into a new box without internet, on the host's own offline bridge | Verified in a nested Incus (`TestRealAgentInstallsIntoANewBoxWithoutInternet`), not on `claw-offline` itself | Ask Claw to install a small server from PyPI; *deep* then checks its box's network |

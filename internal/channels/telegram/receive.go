@@ -63,6 +63,15 @@ func (a *Adapter) Run(ctx context.Context, in chan<- chat.Event) error {
 				return err
 			}
 			delay = min(delay*2, a.backoffMax)
+			if errors.Is(err, context.DeadlineExceeded) {
+				// The poll may have hung on a connection that is dead, as
+				// one is when the route under it goes away. HTTP/2 keeps
+				// such a connection after a timeout and would send every
+				// retry down it. Its timed-out request is cleaned up by
+				// now, after the wait, so the connection counts as idle
+				// and closing idle ones lets the retry dial afresh.
+				a.client.CloseIdleConnections()
+			}
 			continue
 		}
 		delay = a.backoffMin

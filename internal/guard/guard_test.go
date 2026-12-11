@@ -214,6 +214,25 @@ func TestTheShippedPolicyKeepsItsSendRules(t *testing.T) {
 	}
 }
 
+func TestTheShippedPolicyLetsClawSaveMemoryAndFileDocuments(t *testing.T) {
+	shipped, err := os.ReadFile(filepath.Join("..", "..", "etc", "rules.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := mustRules(t, string(shipped))
+
+	for tool, want := range map[string]string{
+		"memory.save":    RuleAllow,
+		"library.add":    RuleAllow,
+		"library.remove": RuleAsk, // removing stays the owner's decision
+	} {
+		rule := rules.Match(Action{Tool: tool, Effect: Local, Args: []byte(`{}`)})
+		if rule == nil || rule.Verdict != want {
+			t.Errorf("%s: %+v, want %s", tool, rule, want)
+		}
+	}
+}
+
 func TestReadOnlyJobMayOnlyRead(t *testing.T) {
 	f := newFixture(t, testPolicy)
 	ctx := taskContext(Origin{TaskID: 1, ReadOnly: true})
@@ -413,7 +432,7 @@ func TestClassifierSeesOnlyPolicyIntentAndAction(t *testing.T) {
 	}
 
 	request := fake.Requests()[0]
-	if request.Model != "claude-haiku-5-5" || request.Effort != "low" {
+	if request.Model != "claude-haiku-5-5" || request.Effort != "high" {
 		t.Errorf("classifier ran on %s at effort %q, want the fast role", request.Model, request.Effort)
 	}
 	if len(request.System) != 1 || request.System[0].Text != "POLICY: allow only what the owner asked for." {

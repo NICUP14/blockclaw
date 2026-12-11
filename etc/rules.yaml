@@ -59,6 +59,14 @@ lists:
 redact_fields: [cookie, set-cookie, authorization, proxy-authorization, x-api-key]
 
 rules:
+  # What Claw learns and the documents it files are its own work, kept
+  # in its own modules: saved without asking each time.
+  - name: memory-and-library-allowed
+    tool: [memory.save, library.add]
+    effect: local
+    verdict: allow
+    reason: Claw keeps what it learns in memory and files documents in the library without asking each time.
+
   # Deleting and removing cannot be taken back: the owner decides each one.
   - name: owner-decides-each-delete
     tool: ["*.*delete*", "*.*remove*"]

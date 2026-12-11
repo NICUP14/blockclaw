@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -650,6 +651,73 @@ func TestRunRetriesFailedPollsWithGrowingDelays(t *testing.T) {
 	}
 	if got := nextWait(); got != time.Second {
 		t.Errorf("after a poll that worked the wait is %s, want it back at 1s", got)
+	}
+}
+
+// deadConnection stands for an HTTP/2 connection whose route went away: every
+// request sent down it times out, and the transport keeps it until its idle
+// connections are closed. Then requests reach the fake bot again.
+type deadConnection struct {
+	mu     sync.Mutex
+	dead   bool
+	closed int
+	next   http.RoundTripper
+}
+
+func (d *deadConnection) RoundTrip(r *http.Request) (*http.Response, error) {
+	d.mu.Lock()
+	dead := d.dead
+	d.mu.Unlock()
+	if dead {
+		return nil, context.DeadlineExceeded
+	}
+	return d.next.RoundTrip(r)
+}
+
+func (d *deadConnection) CloseIdleConnections() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.dead = false
+	d.closed++
+}
+
+func TestRunDropsADeadConnectionAfterAPollTimesOut(t *testing.T) {
+	r := newRig(t, nil)
+	conn := &deadConnection{dead: true, next: http.DefaultTransport}
+	r.adapter.client = &http.Client{Transport: conn}
+	s := run(t, r.adapter)
+
+	r.bot.push(textUpdate(1, "still there?"))
+	if event := s.next(); event.Text != "still there?" {
+		t.Fatalf("event = %+v, want the owner's message once the dead connection is gone", event)
+	}
+	conn.mu.Lock()
+	defer conn.mu.Unlock()
+	if conn.closed != 1 {
+		t.Errorf("idle connections were closed %d times, want once, after the timed-out poll", conn.closed)
+	}
+}
+
+func TestRunKeepsItsConnectionsAfterAPollThatWasRefused(t *testing.T) {
+	r := newRig(t, nil)
+	conn := &deadConnection{next: http.DefaultTransport}
+	r.adapter.client = &http.Client{Transport: conn}
+	r.bot.on("getUpdates", func(nth int, _ apiCall) answer {
+		if nth == 1 {
+			return answer{http.StatusBadGateway, "<html>bad gateway</html>"}
+		}
+		return answer{}
+	})
+	s := run(t, r.adapter)
+
+	r.bot.push(textUpdate(1, "hello"))
+	if event := s.next(); event.Text != "hello" {
+		t.Fatalf("event = %+v", event)
+	}
+	conn.mu.Lock()
+	defer conn.mu.Unlock()
+	if conn.closed != 0 {
+		t.Errorf("idle connections were closed %d times after an answer that came back, want none", conn.closed)
 	}
 }
 

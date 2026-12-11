@@ -23,7 +23,7 @@ roles:                           # the work decides the role; tasks, jobs and th
 worker_role: default             # role that workers run on (never fast)
 
 effort:                          # how hard each role's model thinks: low, medium, high, xhigh or max
-  fast: low
+  fast: high
   default: medium
   smart: high
 

@@ -414,6 +414,7 @@ In order. The first that matches decides.
 
 | Rule | Applies to | Verdict | Why |
 |---|---|---|---|
+| `memory-and-library-allowed` | `memory.save` and `library.add` | allow | Claw keeps what it learns and files documents in its own modules without asking each time |
 | `owner-decides-each-delete` | `local` and `external` tools whose name contains `delete` or `remove` | ask | Deleting or removing is yours to decide: you decide each one |
 | `message-to-a-known-contact` | `external` tools whose name contains `send`, when `to` is in `known_contacts` and `cc` and `bcc` are empty | allow | You listed the recipient |
 | `message-inside-an-allowed-domain` | The same, when `to` is inside `allowed_domains` | allow | You listed the domain |

@@ -205,7 +205,7 @@ With a mistake in the file, the kernel does not start. systemd tries again every
 | `providers.<name>.cache_ttl` | the kind's own: `1h` for `anthropic` | How long the provider keeps the fixed start of each request cached, one of the lifetimes its kind offers (`anthropic`: `5m` or `1h`; doctor and the start refuse another). It is also how long after a task finished a reply to one of its messages continues it, instead of starting a new task |
 | `roles.<role>` | `fast: [litellm/claude-haiku-5-5]`, `default: [litellm/claude-sonnet-5-5]`, `smart: [litellm/claude-opus-5-5]` | The models of each role, written `provider/model`. Several are fallbacks, tried in order. `fast` and `default` are required. The work decides which role runs: [using.md: Which model runs](using.md#which-model-runs) |
 | `worker_role` | `default` | The role workers run on, unless the task names another for one (`spawn` with `role`). Never `fast` |
-| `effort.<role>` | `fast: low`, `default: medium`, `smart: high` | How hard the role's model thinks: `low`, `medium`, `high`, `xhigh` or `max` |
+| `effort.<role>` | `fast: high`, `default: medium`, `smart: high` | How hard the role's model thinks: `low`, `medium`, `high`, `xhigh` or `max` |
 | `prices.<provider/model>` | none: only what the file says | US dollars per million tokens: `input`, `output`, `cache_read`. Every model in a role needs one, or Claw does not start and `claw doctor` names each model without one. The shipped file prices the three models above |
 | `models.<provider/model>` | none: only what the file says | What the model can take and write, in tokens, as its provider documents it: `context`, its context window (the request and the answer together), and `output`, the most one answer may be, thinking included. Every request asks for `output`, or `limits.output_tokens` when that is less; a tool result too big for `context` less that answer, after what the task already holds, is saved to a file and the model gets what fits. Every model in a role needs one, as with `prices`. The shipped file sizes the three models above. A provider may count the answer asked for against a per-minute output limit when the request starts: if requests are refused for that (HTTP 429), lower `limits.output_tokens` |
 
@@ -1122,7 +1122,14 @@ sudo claw doctor                    # ok    AppArmor profile claw: enforcing
 
 **Roll back** one that breaks something: put `complain` back into its flags, `sudo apparmor_parser --replace <file>`, restart its service. Then read the `DENIED` lines, add what was missing, and try again.
 
-`sudo aa-logprof` can suggest lines from the log. Review each one. Never let it narrow or rewrite the block for the workspace and the temporary folders: every Claw profile carries the same block, so a file one program made is never out of reach of another ([security.md: AppArmor](security.md#apparmor)).
+`aa-logprof` can suggest lines from the log. It reads a log file (`/var/log/syslog`, or auditd's `/var/log/audit/audit.log`); on a system that keeps only the journal, such as CachyOS, give it one:
+
+```sh
+LC_ALL=C journalctl -k -g 'apparmor="(ALLOWED|DENIED)"' -o short --no-pager > ~/apparmor.log
+sudo aa-logprof -f ~/apparmor.log
+```
+
+Review each line it suggests, and only for Claw's profiles: those named `incus-…` are the Incus instances', which Incus writes itself. No line about `claw` or `claw-litellm` in the journal means the profile already allows what Claw does. Never let it narrow or rewrite the block for the workspace and the temporary folders: every Claw profile carries the same block, so a file one program made is never out of reach of another ([security.md: AppArmor](security.md#apparmor)).
 
 Bootstrap keeps a profile already in place. A newer shipped profile reaches you only when you delete yours ([What --update replaces](#what---update-replaces-and-what-it-never-does)).
 

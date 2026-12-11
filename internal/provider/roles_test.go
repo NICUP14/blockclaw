@@ -79,16 +79,16 @@ func TestCompleteFillsInModelAndEffortFromTheRole(t *testing.T) {
 
 	roles.Complete(ctx, config.RoleDefault, Request{})
 	roles.Complete(ctx, config.RoleFast, Request{})
-	roles.Complete(ctx, config.RoleFast, Request{Effort: "high"})
+	roles.Complete(ctx, config.RoleFast, Request{Effort: "low"})
 
 	requests := fake.Requests()
 	if requests[0].Model != "claude-sonnet-5-5" || requests[0].Effort != "medium" {
 		t.Errorf("default role sent model %q with effort %q", requests[0].Model, requests[0].Effort)
 	}
-	if requests[1].Model != "claude-haiku-5-5" || requests[1].Effort != "low" {
+	if requests[1].Model != "claude-haiku-5-5" || requests[1].Effort != "high" {
 		t.Errorf("fast role sent model %q with effort %q", requests[1].Model, requests[1].Effort)
 	}
-	if requests[2].Effort != "high" {
+	if requests[2].Effort != "low" {
 		t.Errorf("an explicit effort was overridden: %q", requests[2].Effort)
 	}
 

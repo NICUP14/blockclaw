@@ -190,9 +190,10 @@ func Default() Config {
 			RoleDefault: {"litellm/claude-sonnet-5-5"},
 			RoleSmart:   {"litellm/claude-opus-5-5"},
 		},
-		// Effort is how hard a role's model thinks. The classifier answers one
-		// narrow question; tasks are multi-step tool use.
-		Effort: map[string]string{RoleFast: "low", RoleDefault: "medium", RoleSmart: "high"},
+		// Effort is how hard a role's model thinks. The fast role judges
+		// every checked call and every result, and at low it blocked what
+		// the owner had asked for; tasks are multi-step tool use.
+		Effort: map[string]string{RoleFast: "high", RoleDefault: "medium", RoleSmart: "high"},
 		// The models' prices and sizes live only in config.yaml (prices,
 		// models): every model a role names needs both there.
 		WorkerRole: RoleDefault,

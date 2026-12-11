@@ -817,5 +817,5 @@ Set in `internal/channels/telegram/telegram.go`. Longer text is split; a file ov
 | Photo sent as a photo | 10 MB; larger goes as a document |
 | File received | 20 MB |
 | A reply's id (button data) | 64 bytes |
-| Long poll | 50 s, given up 15 s later; retries from 1 s doubling to 1 minute |
+| Long poll | 50 s, given up 15 s later; retries from 1 s doubling to 1 minute, on a new connection after one given up |
 | API call | 60 s; an upload or download 10 minutes |
